@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Antiforgery;
 using ServiceHub.Assignments;
@@ -10,26 +9,9 @@ namespace ServiceHub.Web;
 
 internal static class FormAssignmentOffers
 {
-    public static void Add(IServiceCollection services, string directory, string? providerIds)
-    {
-        services.AddAssignments(directory,
-            new AssignmentType(FormsPublication.SyntheticTemplateId, FormsPublication.SyntheticTemplateName)
-            {
-                RequiresSource = true
-            });
-        services.AddHttpContextAccessor();
-        services.AddScoped<IAssignmentActor, CurrentActor>();
-        services.AddScoped<IAssignmentWorkspaceAccess, Membership>();
-        services.AddScoped<IAssignmentResourceAccess, PdfAccess>();
-        var providers = (providerIds ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(Guid.Parse).ToImmutableHashSet();
-        services.AddScoped<IAssignmentProviderEligibility>(services =>
-            new ProviderEligibility(providers, services.GetRequiredService<FormsPublication>()));
-    }
-
     public static void Map(WebApplication app)
     {
-        app.MapAssignments();
+
         var offers = app.MapGroup("/forms/instances/{id:guid}/offer").RequireAuthorization();
         offers.AddEndpointFilter(async (context, next) =>
         {
@@ -67,13 +49,15 @@ internal static class FormAssignmentOffers
     }
 
     private static async Task<IResult> Publish(Guid id, HttpContext http, FormsPublication forms,
-        AssignmentOperations assignments, IAssignmentPublisher publisher, IAntiforgery antiforgery)
+        AssignmentOperations assignments, IAssignmentPublisher publisher, IAntiforgery antiforgery, IAssignmentWorkspaceAccess workspaces, IAssignmentActor actor)
     {
         if (!http.Request.HasFormContentType || !await antiforgery.IsRequestValidAsync(http))
             return Results.BadRequest();
         var input = await http.Request.ReadFormAsync(http.RequestAborted);
         if (input["pdf"] != "on" || !Guid.TryParse(input["workspace"], out var workspace))
             return Results.BadRequest();
+        if (workspace == TranslationHost.Marketplace || actor.UserId is not Guid user || !workspaces.CanAccess(user, workspace))
+            return Results.NotFound();
         var result = PublishApprovedRevision(http, forms, assignments, id, input, workspace);
         if (result.Published is { } publication)
             await publisher.PublishAsync(publication);
@@ -96,31 +80,15 @@ internal static class FormAssignmentOffers
         var resource = authorization.Resource;
         if (input["revision"] != resource.Revision)
             return new(AssignmentOutcome.Conflict);
-        return assignments.PublishSource(workspace, resource.PublicationId, resource.TemplateId,
-            new(input["title"].ToString().Trim(), input["summary"].ToString().Trim()), $"{id:N}{resource.Revision}");
+        var summary = new DiscoverySummary(input["title"].ToString().Trim(), input["summary"].ToString().Trim());
+        return assignments.PublishSource(workspace, resource.PublicationId,
+            new(resource.TemplateId, summary.Title, summary.Summary, AttachmentReference: $"{id:N}{resource.Revision}"), summary);
+
     }
 
     private static string Encode(string? value) => HtmlEncoder.Default.Encode(value ?? "");
 
-    private sealed class CurrentActor(IHttpContextAccessor context, IFormsAccess forms) : IAssignmentActor
-    {
-        public Guid? UserId => context.HttpContext is { } http ? forms.AuthenticatedUser(http.User) : null;
-    }
-
-    private sealed class Membership(SqliteUsers users) : IAssignmentWorkspaceAccess
-    {
-        public bool CanAccess(Guid userId, Guid workspaceId) =>
-            users.FindMembership(new UserId(userId), new WorkspaceId(workspaceId)) is not null;
-    }
-
-    private sealed class ProviderEligibility(ImmutableHashSet<Guid> providers, FormsPublication forms)
-        : IAssignmentProviderEligibility
-    {
-        public bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId) =>
-            providers.Contains(userId) && forms.IsAvailable(assignmentTypeId);
-    }
-
-    private sealed class PdfAccess(FormsPublication forms, IAssignmentWorkspaceAccess workspaces)
+    internal sealed class PdfAccess(FormsPublication forms, IAssignmentWorkspaceAccess workspaces)
         : IAssignmentResourceAccess
     {
         public Guid AssignmentTypeId => FormsPublication.SyntheticTemplateId;

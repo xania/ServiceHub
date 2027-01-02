@@ -112,7 +112,7 @@ public sealed partial class SignInTests : IDisposable
         }
         if (assignmentProviders is not null)
         {
-            builder.Configuration["Assignments:Directory"] = "data/assignments";
+            builder.Configuration["Assignments:Directory"] = "local.db.translation/assignments";
             builder.Configuration["Assignments:ProviderIds"] = string.Join(",", assignmentProviders);
         }
         if (formsAdministrator is { } administrator)

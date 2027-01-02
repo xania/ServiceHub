@@ -14,11 +14,11 @@ text and a type ID. Sources supply opaque references through their trusted route
 The module requires workspace access and keeps reference values out of discovery,
 notifications and contact handoff.
 
-Types marked `RequiresSource` are excluded from generic drafts. A trusted source
+Types marked `RequiresSourceWorkflow` are excluded from generic drafts. A trusted source
 route can use `PublishSource` to publish a safe summary and an approved opaque
 attachment reference in one transaction with the usual subscription notices.
 The source supplies a stable publication ID. The same request returns that ID
-without a second event. Another summary, resource, workspace, or withdrawn offer
+without a second event. For direct resource delivery, another summary, resource, workspace, or withdrawn offer
 with the same ID conflicts.
 
 Publication requires a separately entered discovery title and summary. The owner

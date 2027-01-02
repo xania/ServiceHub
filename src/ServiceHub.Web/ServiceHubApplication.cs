@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using ServiceHub.Authentication;
 using ServiceHub.Assignments;
+using ServiceHub.Authentication;
+using ServiceHub.Translation;
 using ServiceHub.Demo;
 using ServiceHub.Domain;
 using ServiceHub.Forms;
@@ -86,18 +87,19 @@ public static class ServiceHubApplication
             SqliteStoragePaths.OverlapsDirectory(marketplaceDirectory, formsPath))
             throw new InvalidOperationException("Forms requires separate, private storage.");
         var assignmentDirectory = generation is null ? ordinary.Assignments : null;
-        if (assignmentDirectory is not null &&
-            ordinary.PrivateFormsAndWorkspacePaths.Append(webRoot).Any(protectedPath =>
-                SqliteStoragePaths.OverlapsDirectory(assignmentDirectory, protectedPath)))
-            throw new InvalidOperationException("Assignments requires separate, private storage.");
-        if (assignmentDirectory is not null)
-            SqliteStoragePaths.RejectLinks(AssignmentModule.DatabasePath(assignmentDirectory));
+        if (ordinary.Assignments is not null && !string.Equals(ordinary.Assignments,
+            Path.Combine(ordinary.Central + ".translation", "assignments"),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidOperationException("Forms offers must use the existing shared Assignments directory.");
+        builder.Services.AddTranslationWorkflow(path + ".translation", path, formsPath,
+            assignmentDirectory is not null, configuration["Assignments:ProviderIds"], webRoot, workspaceRoot, marketplaceDirectory);
         if (generation is null)
             FormsModule.Initialize(formsPath);
         builder.Services.AddForms(formsPath);
         var users = new SqliteUsers(path);
         users.Initialize();
         builder.Services.AddTranslatorOnboarding(path);
+
         builder.Services.AddSingleton<IUserProfiles, ProfessionalProfiles>();
         builder.Services.AddSingleton<ITranslatorIdentity>(
             new TranslatorIdentity(users, configuration["TranslatorOnboarding:ReviewerIds"]));
@@ -105,8 +107,7 @@ public static class ServiceHubApplication
         builder.Services.AddSingleton(users);
         builder.Services.AddSingleton<IFormsAccess>(new ServiceHubFormsAccess(users,
             configuration["Forms:CatalogAdministrators"]));
-        if (assignmentDirectory is not null)
-            FormAssignmentOffers.Add(builder.Services, assignmentDirectory, configuration["Assignments:ProviderIds"]);
+
         builder.Services.AddSingleton<IWorkspaceStorage>(new SqliteWorkspaceStorage(workspaceRoot, path, marketplacePath));
         builder.Services.AddSingleton<WorkspaceAccess>();
         builder.Services.TryAddSingleton<IPlanningEntitlement, DenyPlanningEntitlement>();
@@ -168,6 +169,8 @@ public static class ServiceHubApplication
         if (assignmentDirectory is not null)
             FormAssignmentOffers.Map(app);
         app.MapTranslatorOnboarding();
+        app.MapAssignments();
+        app.MapTranslation();
         return app;
     }
 
@@ -188,6 +191,7 @@ public static class ServiceHubApplication
             <h2>Your profile</h2>
             <dl><dt>Name</dt><dd>{name}</dd><dt>Email</dt><dd>{email}</dd></dl>
             <p><a href="/marketplace">Freight marketplace</a></p>
+            <p><a href="/translation">Document translation</a></p>
             <p><a href="/forms">Forms</a></p>
             <p><a href="/translator">Translator application</a></p>
             {workspaces}
@@ -231,7 +235,7 @@ public static class ServiceHubApplication
     internal sealed record ApplicationStorage(string Central, string Workspaces, string Marketplace, string Forms,
         string? Assignments)
     {
-        public string[] PrivateFormsAndWorkspacePaths => [Workspaces, Marketplace, .. SqliteStoragePaths.DatabaseFiles(Central),
+        public string[] PrivateFormsAndWorkspacePaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
             .. SqliteStoragePaths.DatabaseFiles(Forms)];
 
         public string[] ProtectedPaths =>

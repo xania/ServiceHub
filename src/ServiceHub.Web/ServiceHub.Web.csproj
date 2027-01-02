@@ -6,6 +6,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../ServiceHub.Translation/ServiceHub.Translation.csproj" />
+    <ProjectReference Include="../ServiceHub.Assignments/ServiceHub.Assignments.csproj" />
     <ProjectReference Include="../ServiceHub.TranslatorOnboarding/ServiceHub.TranslatorOnboarding.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.11" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.12" />

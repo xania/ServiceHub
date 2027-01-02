@@ -31,7 +31,7 @@ client secret through a private environment or secret manager.
 | `Marketplace__Directory` | Optional directory for the global `marketplace.db` file. Defaults to `data/marketplace` under the application content root. |
 | `Forms__Directory` | Optional private directory for `forms.db`. Defaults to `data/forms` under the application content root. |
 | `Forms__CatalogAdministrators` | Comma-separated internal profile GUIDs allowed to manage the Forms catalog. An empty setting grants nobody catalog access. |
-| `Assignments__Directory` | Enables workspace Assignments and form offers. Use a dedicated private directory. Omit it to keep the independent Forms workflow. |
+| `Assignments__Directory` | Enables workspace Assignments and form offers. Must equal the existing shared Assignments directory (central database filename plus `.translation/assignments`); never redirects Translation storage. Omit it to keep the independent Forms workflow. |
 | `Assignments__ProviderIds` | Comma-separated internal profile GUIDs eligible for the synthetic form type in their workspaces. An empty setting grants no provider eligibility. |
 
 The default central database filename `routecontrol.db` is retained for compatibility.

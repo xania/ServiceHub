@@ -49,31 +49,23 @@ internal sealed partial class AssignmentStore
     internal sealed class PublicationTransaction(SqliteConnection connection, SqliteTransaction transaction)
         : IDisposable
     {
-        public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
-            AssignmentStore.Publish(transaction, workspace, owner, id, summary);
-
-        public AssignmentResult InsertPublished(Guid workspace, Guid owner, Guid id, Guid type,
-            DiscoverySummary summary, string reference)
+        public bool EnsureSourceDraft(Guid id, Guid workspace, Guid owner, CreateAssignmentDraft draft, bool exactSummary)
         {
             using var command = Command(connection, """
-                INSERT INTO assignments (id, workspace_id, owner_id, type_id, title, description,
-                    attachment_ref, state, public_title, public_summary)
-                VALUES ($id, $workspace, $owner, $type, $title, $summary, $reference, 1, $title, $summary)
-                ON CONFLICT(id) DO NOTHING
-                """, ("$id", id), ("$workspace", workspace), ("$owner", owner), ("$type", type),
-                ("$title", summary.Title), ("$summary", summary.Summary), ("$reference", reference));
-            command.Transaction = transaction;
-            if (command.ExecuteNonQuery() == 1)
-                return new(AssignmentOutcome.Success, id, new(id, type, summary.Title, summary.Summary));
-
-            command.CommandText = """
+                INSERT INTO assignments (id, workspace_id, owner_id, type_id, title, description, source_ref, attachment_ref)
+                VALUES ($id, $workspace, $owner, $type, $title, $description, $source, $attachment)
+                ON CONFLICT DO NOTHING;
                 SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
-                    AND type_id = $type AND state = 1 AND attachment_ref = $reference
-                    AND public_title = $title AND public_summary = $summary
-                """;
-            return command.ExecuteScalar() is not null
-                ? new(AssignmentOutcome.Success, id) : new(AssignmentOutcome.Conflict);
+                    AND type_id = $type AND source_ref IS $source AND attachment_ref IS $attachment AND ($exact = 0 OR (title = $title AND description = $description));
+                """, ("$id", id), ("$workspace", workspace), ("$owner", owner), ("$type", draft.AssignmentTypeId),
+                ("$title", draft.Title), ("$description", draft.Description), ("$source", draft.SourceReference),
+                ("$attachment", draft.AttachmentReference), ("$exact", exactSummary ? 1 : 0));
+            command.Transaction = transaction;
+            return command.ExecuteScalar() is not null;
         }
+
+        public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
+            AssignmentStore.Publish(transaction, workspace, owner, id, summary);
 
         public IReadOnlyList<Guid> Subscribers(Guid type) =>
             ReadIds(connection, "SELECT provider_id FROM subscriptions WHERE type_id = $type",
