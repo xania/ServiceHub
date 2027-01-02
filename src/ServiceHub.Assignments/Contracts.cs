@@ -1,6 +1,6 @@
 namespace ServiceHub.Assignments;
 
-public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName);
+public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName, bool RequiresSourceWorkflow = false);
 
 public sealed record CreateAssignmentDraft(Guid AssignmentTypeId, string Title, string Description,
     string? SourceReference = null, string? AttachmentReference = null);
@@ -56,6 +56,11 @@ public interface IAssignmentWorkspaceAccess
 public interface IAssignmentProviderEligibility
 {
     bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId);
+
+    // Type eligibility controls subscription. An adapter can impose a narrower
+    // decision for an individual trusted assignment without changing other hosts.
+    bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId, Guid assignmentId) =>
+        IsEligible(userId, workspaceId, assignmentTypeId);
 }
 
 // Intended for a host adapter after Assignments has authorized a specific resource request.

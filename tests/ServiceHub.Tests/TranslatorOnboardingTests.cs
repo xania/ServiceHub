@@ -9,9 +9,11 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using ServiceHub.Assignments;
 using ServiceHub.Authentication;
 using ServiceHub.Domain;
 using ServiceHub.Storage;
+using ServiceHub.Translation;
 using ServiceHub.TranslatorOnboarding;
 using ServiceHub.Web;
 using Xunit;
@@ -131,6 +133,159 @@ public sealed class TranslatorOnboardingTests : IDisposable
         Assert.Equal(Evidence, application.GetProperty("evidence").GetString());
     }
 
+    [Fact]
+    public async Task MainHostRequiresCurrentDirectionalGrantForEveryTranslationAssignment()
+    {
+        var builder = Builder();
+        var path = Path.Combine(directory.FullName, "profiles.db");
+        builder.Configuration["Storage:Path"] = path;
+        var users = new SqliteUsers(path);
+        users.Initialize();
+        var owner = CreateUser(users, "owner");
+        var matching = CreateUser(users, "matching");
+        var revokedBeforeAward = CreateUser(users, "revoked-before-award");
+        var reversed = CreateUser(users, "reversed");
+        var wrong = CreateUser(users, "wrong");
+        var reviewer = CreateUser(users, "reviewer");
+        builder.Configuration["TranslatorOnboarding:ReviewerIds"] = reviewer.ToString("D");
+        await using var app = ServiceHubApplication.Build(builder);
+        AddTestSignIn(app);
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+        var ownerCookie = await Login(client, owner);
+        var reviewerCookie = await Login(client, reviewer);
+        var api = $"/workspaces/{TranslationHost.Marketplace:D}/assignments/api";
+
+        async Task<string> Approve(Guid user, string pair)
+        {
+            var cookie = await Login(client, user);
+            using var submitted = await PostForm(client, cookie, "/translator", "/translator/application", new()
+            {
+                ["pairs"] = pair, ["qualifications"] = "Synthetic qualification"
+            });
+            Assert.Equal(HttpStatusCode.Redirect, submitted.StatusCode);
+            using var approved = await Decide(client, reviewerCookie, $"/translator/review/{user:D}", "approve", json: true);
+            Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+            using var subscribed = await AssignmentRequest(client, cookie, HttpMethod.Put, $"{api}/subscriptions/{TranslationType.Id:D}");
+            Assert.Equal(HttpStatusCode.OK, subscribed.StatusCode);
+            return cookie;
+        }
+
+        var matchingCookie = await Approve(matching, "en>nl");
+        var revokedCookie = await Approve(revokedBeforeAward, "en>nl");
+        var reversedCookie = await Approve(reversed, "nl>en");
+        var wrongCookie = await Approve(wrong, "en>fr");
+        var id = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var requestPath = $"/translation/{id:D}";
+        using (var page = await Send(client, "/translation", ownerCookie))
+        {
+            page.EnsureSuccessStatusCode();
+            var html = await page.Content.ReadAsStringAsync();
+            var csrf = Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"");
+            Assert.True(csrf.Success);
+            using var upload = new MultipartFormDataContent();
+            upload.Add(new StringContent(WebUtility.HtmlDecode(csrf.Groups[1].Value)), "__RequestVerificationToken");
+            upload.Add(new StringContent(revision.ToString("D")), "revision");
+            upload.Add(new StringContent("en"), "source");
+            upload.Add(new StringContent("nl"), "target");
+            upload.Add(new StringContent("Ignore misleading nl to en summary"), "summary");
+            upload.Add(new StringContent("synthetic source"), "files", "source.txt");
+            using var draft = new HttpRequestMessage(HttpMethod.Post, requestPath + "/draft") { Content = upload };
+            draft.Headers.Add("Cookie", ownerCookie + "; " + SetCookie(page));
+            draft.Headers.Accept.ParseAdd("application/json");
+            using var saved = await client.SendAsync(draft);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
+        using var documentPage = await Send(client, requestPath, ownerCookie);
+        var fileMatch = Regex.Match(await documentPage.Content.ReadAsStringAsync(), "/documents/([a-f0-9-]{36})");
+        Assert.True(fileMatch.Success);
+        var fileId = Guid.Parse(fileMatch.Groups[1].Value);
+        var documentUrl = $"{requestPath}/documents/{fileId:D}";
+        using var published = await PostForm(client, ownerCookie, requestPath, requestPath + "/publish",
+            new() { ["revision"] = revision.ToString("D"), ["confirm"] = "yes", ["share"] = fileId.ToString("D") }, json: true);
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+
+        foreach (var cookie in new[] { matchingCookie, revokedCookie })
+        {
+            using var notices = await Send(client, api + "/inbox", cookie);
+            Assert.Contains((await notices.Content.ReadFromJsonAsync<AssignmentNotice[]>())!, n => n.AssignmentId == id);
+            using var catalog = await Send(client, api + "/catalog", cookie);
+            Assert.Contains((await catalog.Content.ReadFromJsonAsync<AssignmentListing[]>())!, n => n.AssignmentId == id);
+            using var interest = await AssignmentRequest(client, cookie, HttpMethod.Post, $"{api}/{id:D}/interest", new AssignmentInterest());
+            Assert.Equal(HttpStatusCode.OK, interest.StatusCode);
+        }
+        foreach (var cookie in new[] { reversedCookie, wrongCookie })
+        {
+            using var notices = await Send(client, api + "/inbox", cookie);
+            Assert.Empty((await notices.Content.ReadFromJsonAsync<AssignmentNotice[]>())!);
+            using var catalog = await Send(client, api + "/catalog", cookie);
+            Assert.Empty((await catalog.Content.ReadFromJsonAsync<AssignmentListing[]>())!);
+            using var interest = await AssignmentRequest(client, cookie, HttpMethod.Post, $"{api}/{id:D}/interest", new AssignmentInterest());
+            Assert.Equal(HttpStatusCode.NotFound, interest.StatusCode);
+            using var denied = await Send(client, documentUrl, cookie);
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        }
+
+        using var revoked = await Decide(client, reviewerCookie, $"/translator/review/{revokedBeforeAward:D}", "revoke", json: true);
+        Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+        using var interested = await Send(client, $"{api}/{id:D}/interest", ownerCookie);
+        Assert.Equal(matching, Assert.Single((await interested.Content.ReadFromJsonAsync<Guid[]>())!));
+        foreach (var ineligible in new[] { revokedBeforeAward, reversed, wrong })
+        {
+            using var deniedAward = await AssignmentRequest(client, ownerCookie, HttpMethod.Post, $"{api}/{id:D}/award",
+                new AssignmentAward(ineligible, false, true));
+            Assert.Equal(HttpStatusCode.Conflict, deniedAward.StatusCode);
+        }
+        using var awarded = await AssignmentRequest(client, ownerCookie, HttpMethod.Post, $"{api}/{id:D}/award",
+            new AssignmentAward(matching, false, true));
+        Assert.Equal(HttpStatusCode.OK, awarded.StatusCode);
+        using var granted = await Send(client, documentUrl, matchingCookie);
+        Assert.Equal("synthetic source", await granted.Content.ReadAsStringAsync());
+
+        using var revokeAward = await Decide(client, reviewerCookie, $"/translator/review/{matching:D}", "revoke", json: true);
+        Assert.Equal(HttpStatusCode.OK, revokeAward.StatusCode);
+        using var revokedAccess = await Send(client, documentUrl, matchingCookie);
+        Assert.Equal(HttpStatusCode.NotFound, revokedAccess.StatusCode);
+        using var hiddenNotice = await Send(client, api + "/inbox", matchingCookie);
+        Assert.Empty((await hiddenNotice.Content.ReadFromJsonAsync<AssignmentNotice[]>())!);
+        using var ownerNotice = await Send(client, api + "/inbox", ownerCookie);
+        Assert.Contains((await ownerNotice.Content.ReadFromJsonAsync<AssignmentNotice[]>())!,
+            n => n.AssignmentId == id && n.Kind == AssignmentNoticeKind.AwardConfirmed);
+    }
+
+    [Theory]
+    [InlineData("inside-translation")]
+    [InlineData("contains-translation")]
+    [InlineData("database-collision")]
+    public void MainHostRejectsFormsAndTranslationStorageOverlapBeforeInitialization(string collision)
+    {
+        var builder = Builder();
+        var central = Path.Combine(directory.FullName, "profiles.db");
+        var translation = central + ".translation";
+        builder.Configuration["Storage:Path"] = central;
+        builder.Configuration["Forms:Directory"] = collision switch
+        {
+            "inside-translation" => Path.Combine(translation, "forms"),
+            "contains-translation" => directory.FullName,
+            _ => Path.Combine(translation, "documents")
+        };
+        Assert.Throws<InvalidOperationException>(() => ServiceHubApplication.Build(builder));
+        Assert.False(File.Exists(central));
+        Assert.False(Directory.Exists(translation));
+        Assert.False(File.Exists(Path.Combine(builder.Configuration["Forms:Directory"]!, "forms.db")));
+    }
+
+    private static async Task<HttpResponseMessage> AssignmentRequest(HttpClient client, string cookie, HttpMethod method,
+        string path, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, "https://localhost" + path);
+        request.Headers.Add("Cookie", cookie);
+        request.Headers.Accept.ParseAdd("application/json");
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        return await client.SendAsync(request);
+    }
     private WebApplicationBuilder Builder()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions

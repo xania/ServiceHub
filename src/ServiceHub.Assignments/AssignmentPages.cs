@@ -20,19 +20,8 @@ internal static partial class AssignmentPages
             <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
             <title>Assignments</title><main><h1>Assignments</h1>
             """);
-        html.Append($"""
-            <h2>Create a private draft</h2>
-            <form method="post" action="{path}/draft">{token}
-            <label>Type <select name="type" required>
-            """);
-        foreach (var type in types.All.OrderBy(type => type.DisplayName, StringComparer.Ordinal))
-            html.Append($"""<option value="{type.AssignmentTypeId:D}">{Encode(type.DisplayName)}</option>""");
-        html.Append("""
-            </select></label>
-            <label>Private title <input name="title" maxlength="120" required></label>
-            <label>Private description <textarea name="description" maxlength="2000" required></textarea></label>
-            <button>Create draft</button></form><h2>Your assignments</h2>
-            """);
+        RenderDraftForm(html, path, token, types);
+        html.Append("<h2>Your assignments</h2>");
 
         foreach (var assignment in owned)
         {
@@ -61,9 +50,31 @@ internal static partial class AssignmentPages
         foreach (var listing in catalog)
             RenderListing(html, path, token, listing);
 
-        RenderProviderFlow(html, path, token, workspaceId, operations, owned);
+        RenderProviderFlow(html, path, token, workspaceId, operations, types, owned);
         html.Append("</main></html>");
         return Results.Content(html.ToString(), "text/html; charset=utf-8");
+    }
+
+    private static void RenderDraftForm(StringBuilder html, string path, string token, AssignmentTypes types)
+    {
+        var generic = types.All.Where(type => !type.RequiresSourceWorkflow)
+            .OrderBy(type => type.DisplayName, StringComparer.Ordinal).ToArray();
+        if (generic.Length == 0)
+            return;
+
+        html.Append($"""
+            <h2>Create a private draft</h2>
+            <form method="post" action="{path}/draft">{token}
+            <label>Type <select name="type" required>
+            """);
+        foreach (var type in generic)
+            html.Append($"""<option value="{type.AssignmentTypeId:D}">{Encode(type.DisplayName)}</option>""");
+        html.Append("""
+            </select></label>
+            <label>Private title <input name="title" maxlength="120" required></label>
+            <label>Private description <textarea name="description" maxlength="2000" required></textarea></label>
+            <button>Create draft</button></form>
+            """);
     }
 
     public static async Task<IResult> Create(Guid workspaceId, AssignmentOperations operations,

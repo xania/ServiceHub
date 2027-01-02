@@ -7,7 +7,7 @@ namespace ServiceHub.Assignments;
 internal static partial class AssignmentPages
 {
     private static void RenderProviderFlow(StringBuilder html, string path, string token, Guid workspace,
-        AssignmentOperations operations, IReadOnlyList<OwnerAssignment> owned)
+        AssignmentOperations operations, AssignmentTypes types, IReadOnlyList<OwnerAssignment> owned)
     {
         var subscriptions = operations.Subscriptions(workspace) ?? [];
         var eligible = operations.EligibleSubscriptionTypes(workspace) ?? [];
@@ -22,11 +22,13 @@ internal static partial class AssignmentPages
 
         html.Append("<h2>Interested providers</h2>");
         foreach (var assignment in owned.Where(assignment => assignment.State == AssignmentState.Published))
-            RenderAward(html, path, token, assignment, operations.ListInterested(workspace, assignment.AssignmentId) ?? []);
+            RenderAward(html, path, token, assignment, operations.ListInterested(workspace, assignment.AssignmentId) ?? [],
+                types.RequiresSourceWorkflow(assignment.AssignmentTypeId));
 
         html.Append("<h2>Inbox</h2><ul>");
         foreach (var notice in operations.Inbox(workspace) ?? [])
-            RenderNotice(html, path, workspace, operations, notice);
+            RenderNotice(html, path, workspace, operations, notice,
+                types.RequiresSourceWorkflow(notice.AssignmentTypeId));
         html.Append("</ul>");
     }
 
@@ -47,14 +49,14 @@ internal static partial class AssignmentPages
             """);
 
     private static void RenderAward(StringBuilder html, string path, string token, OwnerAssignment assignment,
-        IReadOnlyList<Guid> providers)
+        IReadOnlyList<Guid> providers, bool sourceWorkflow)
     {
         if (providers.Count == 0)
             return;
 
         html.Append($"""
             <form method="post" action="{path}/{assignment.AssignmentId:D}/award">{token}
-            <h3>{Encode(assignment.Title)}</h3>
+            <h3>{Encode(assignment.Title)} ({assignment.AssignmentId:D})</h3>
             <label>Provider <select name="provider" required>
             """);
         foreach (var provider in providers)
@@ -71,7 +73,7 @@ internal static partial class AssignmentPages
     }
 
     private static void RenderNotice(StringBuilder html, string path, Guid workspace, AssignmentOperations operations,
-        AssignmentNotice notice)
+        AssignmentNotice notice, bool sourceWorkflow)
     {
         var action = $"{path}/{notice.AssignmentId:D}";
         var message = notice.Kind switch
@@ -83,7 +85,7 @@ internal static partial class AssignmentPages
         html.Append($"<li>{message} ({notice.AssignmentId:D})");
         if (notice.Kind != AssignmentNoticeKind.Published)
             html.Append($""" <a href="{action}/handoff">Contact handoff</a>""");
-        if (notice.Kind == AssignmentNoticeKind.Awarded)
+        if (notice.Kind == AssignmentNoticeKind.Awarded && !sourceWorkflow)
         {
             foreach (var resource in Enum.GetValues<AssignmentResource>())
             {

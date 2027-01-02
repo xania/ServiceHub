@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ServiceHub.Assignments;
 using ServiceHub.Authentication;
+using ServiceHub.Translation;
 using ServiceHub.Demo;
 using ServiceHub.Domain;
 using ServiceHub.Forms;
@@ -84,12 +86,15 @@ public static class ServiceHubApplication
             SqliteStoragePaths.OverlapsDirectory(workspaceRoot, formsPath) ||
             SqliteStoragePaths.OverlapsDirectory(marketplaceDirectory, formsPath))
             throw new InvalidOperationException("Forms requires separate, private storage.");
+        builder.Services.AddTranslationWorkflow(path + ".translation", path, formsPath,
+            webRoot, workspaceRoot, marketplaceDirectory);
         if (generation is null)
             FormsModule.Initialize(formsPath);
         builder.Services.AddForms(formsPath);
         var users = new SqliteUsers(path);
         users.Initialize();
         builder.Services.AddTranslatorOnboarding(path);
+
         builder.Services.AddSingleton<IUserProfiles, ProfessionalProfiles>();
         builder.Services.AddSingleton<ITranslatorIdentity>(
             new TranslatorIdentity(users, configuration["TranslatorOnboarding:ReviewerIds"]));
@@ -155,6 +160,8 @@ public static class ServiceHubApplication
         InvitationEndpoints.Map(app);
         app.MapForms();
         app.MapTranslatorOnboarding();
+        app.MapAssignments();
+        app.MapTranslation();
         return app;
     }
 
@@ -175,6 +182,7 @@ public static class ServiceHubApplication
             <h2>Your profile</h2>
             <dl><dt>Name</dt><dd>{name}</dd><dt>Email</dt><dd>{email}</dd></dl>
             <p><a href="/marketplace">Freight marketplace</a></p>
+            <p><a href="/translation">Document translation</a></p>
             <p><a href="/forms">Forms</a></p>
             <p><a href="/translator">Translator application</a></p>
             {workspaces}
@@ -215,7 +223,7 @@ public static class ServiceHubApplication
 
     internal sealed record ApplicationStorage(string Central, string Workspaces, string Marketplace, string Forms)
     {
-        public string[] ProtectedPaths => [Workspaces, Marketplace, .. SqliteStoragePaths.DatabaseFiles(Central),
+        public string[] ProtectedPaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
             .. SqliteStoragePaths.DatabaseFiles(Forms)];
     }
 

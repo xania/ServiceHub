@@ -23,7 +23,7 @@ public sealed partial class AssignmentOperations
     public IReadOnlyList<AssignmentNotice>? Inbox(Guid workspace) =>
         AuthorizedUser(workspace) is Guid user
             ? store.Inbox(workspace, user).Where(notice => notice.Kind == AssignmentNoticeKind.AwardConfirmed ||
-                Eligible(user, workspace, notice.AssignmentTypeId)).ToArray()
+                Eligible(user, workspace, notice.AssignmentTypeId, notice.AssignmentId)).ToArray()
             : null;
 
     public AssignmentResult ExpressInterest(Guid workspace, Guid assignment, AssignmentInterest interest)
@@ -32,7 +32,7 @@ public sealed partial class AssignmentOperations
             return new(AssignmentOutcome.NotFound);
         if (!ValidContact(interest.SharedContact))
             return new(AssignmentOutcome.Invalid);
-        if (store.OpenType(workspace, assignment) is not Guid type || !Eligible(user, workspace, type))
+        if (store.OpenType(workspace, assignment) is not Guid type || !Eligible(user, workspace, type, assignment))
             return new(AssignmentOutcome.NotFound);
 
         return Mutation(store.AddInterest(workspace, assignment, user, interest.SharedContact), assignment);
@@ -44,7 +44,7 @@ public sealed partial class AssignmentOperations
             return null;
 
         return store.Interested(workspace, assignment, owner)
-            .Where(provider => Eligible(provider, workspace, type)).ToArray();
+            .Where(provider => Eligible(provider, workspace, type, assignment)).ToArray();
     }
 
     public AssignmentResult Award(Guid workspace, Guid assignment, AssignmentAward award)
@@ -55,7 +55,9 @@ public sealed partial class AssignmentOperations
             return new(AssignmentOutcome.Invalid);
         if (store.OpenType(workspace, assignment, owner) is not Guid type)
             return new(AssignmentOutcome.NotFound);
-        if (!Eligible(award.ProviderId, workspace, type))
+        if (types.RequiresSourceWorkflow(type) && !award.ShareAttachment)
+            return new(AssignmentOutcome.Invalid);
+        if (!Eligible(award.ProviderId, workspace, type, assignment))
             return new(AssignmentOutcome.Conflict);
 
         return Mutation(store.Award(workspace, assignment, owner, award), assignment);
@@ -68,20 +70,20 @@ public sealed partial class AssignmentOperations
             return null;
 
         var grant = store.Resource(workspace, assignment, user, resource);
-        return grant is not null && Eligible(user, workspace, grant.AssignmentTypeId) ? grant : null;
+        return grant is not null && Eligible(user, workspace, grant.AssignmentTypeId, grant.AssignmentId) ? grant : null;
     }
 
     public AssignmentHandoff? Handoff(Guid workspace, Guid assignment)
     {
         if (AuthorizedUser(workspace) is not Guid user || store.Handoff(workspace, assignment, user) is not { } handoff ||
-            !Eligible(handoff.Provider, workspace, handoff.Type))
+            !Eligible(handoff.Provider, workspace, handoff.Type, assignment))
             return null;
 
         return new(handoff.Contact);
     }
 
-    private bool Eligible(Guid user, Guid workspace, Guid type) =>
-        types.Contains(type) && workspaces.CanAccess(user, workspace) && providers.IsEligible(user, workspace, type);
+    private bool Eligible(Guid user, Guid workspace, Guid type, Guid assignment) =>
+        types.Contains(type) && workspaces.CanAccess(user, workspace) && providers.IsEligible(user, workspace, type, assignment);
 
     private static bool ValidContact(string? contact) => contact is null || ValidText(contact, 254);
 

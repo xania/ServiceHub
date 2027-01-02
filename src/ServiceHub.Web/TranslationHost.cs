@@ -1,0 +1,124 @@
+using ServiceHub.Assignments;
+using ServiceHub.Domain;
+using ServiceHub.Storage;
+using ServiceHub.Translation;
+using ServiceHub.TranslatorOnboarding;
+
+namespace ServiceHub.Web;
+
+internal static class TranslationHost
+{
+    // The marketplace scope is shared. Private translation workspaces are keyed by their owner.
+    internal static Guid Marketplace { get; } = new("358c44a3-77df-4751-b425-4d143d400c82");
+
+    public static void AddTranslationWorkflow(this IServiceCollection services, string directory,
+        string centralDatabase, string formsDatabase, params string[] excludedDirectories)
+    {
+        var assignments = Path.Combine(directory, "assignments");
+        var documents = Path.Combine(directory, "documents");
+        var assignmentDatabase = AssignmentModule.DatabasePath(assignments);
+        var translationDatabase = TranslationModule.DatabasePath(documents);
+        SqliteStoragePaths.RequireSeparate(assignmentDatabase, translationDatabase);
+        var databaseFiles = SqliteStoragePaths.DatabaseFiles(assignmentDatabase)
+            .Concat(SqliteStoragePaths.DatabaseFiles(translationDatabase)).ToArray();
+        var protectedDirectories = excludedDirectories.Append(Path.GetDirectoryName(formsDatabase)!);
+        var protectedFiles = SqliteStoragePaths.DatabaseFiles(centralDatabase)
+            .Concat(SqliteStoragePaths.DatabaseFiles(formsDatabase));
+        if (protectedDirectories.Any(excluded => SqliteStoragePaths.OverlapsDirectory(excluded, directory) ||
+            databaseFiles.Any(file => SqliteStoragePaths.OverlapsDirectory(excluded, file))) ||
+            protectedFiles.Any(file => SqliteStoragePaths.OverlapsDirectory(directory, file)))
+            throw new InvalidOperationException("Translation storage must be separate and private.");
+        foreach (var database in new[] { assignmentDatabase, translationDatabase })
+        {
+            SqliteStoragePaths.RequireSeparate(centralDatabase, database);
+            SqliteStoragePaths.RequireSeparate(formsDatabase, database);
+        }
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<TranslationActor>();
+        services.AddScoped<ITranslationIdentity>(services => services.GetRequiredService<TranslationActor>());
+        services.AddScoped<IAssignmentActor>(services => services.GetRequiredService<TranslationActor>());
+        services.AddScoped<IAssignmentWorkspaceAccess, TranslationMarketplaceAccess>();
+        services.AddScoped<IAssignmentProviderEligibility, TranslationRole>();
+        services.AddScoped<ITranslationAssignmentAccess, TranslationAssignmentAccess>();
+        services.AddScoped<ITranslationAssignmentPublication, TranslationAssignmentPublication>();
+        services.AddScoped<ITranslationEvents, TranslationEvents>();
+        services.AddAssignments(assignments, new AssignmentType(TranslationType.Id,
+            TranslationType.Name, RequiresSourceWorkflow: true));
+        services.AddTranslation(documents);
+    }
+}
+
+internal sealed class TranslationActor(IHttpContextAccessor contexts, SqliteUsers users)
+    : ITranslationIdentity, IAssignmentActor
+{
+    public Guid? UserId =>
+        contexts.HttpContext is { } context && ServiceHubApplication.CurrentUser(context.User) is { } id &&
+        users.Find(id) is not null ? id.Value : null;
+
+    public TranslationOwner? PersonalWorkspace => UserId is Guid id ? new(id, id) : null;
+}
+
+internal sealed class TranslationMarketplaceAccess(SqliteUsers users) : IAssignmentWorkspaceAccess
+{
+    public bool CanAccess(Guid userId, Guid workspaceId) =>
+        workspaceId == TranslationHost.Marketplace && users.Find(new UserId(userId)) is not null;
+}
+
+internal sealed class TranslationRole(ITranslatorEligibility eligibility, ITranslationRequestLanguages requests)
+    : IAssignmentProviderEligibility
+{
+    public bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId) =>
+        workspaceId == TranslationHost.Marketplace && assignmentTypeId == TranslationType.Id &&
+        eligibility.HasActiveRole(userId);
+
+    public bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId, Guid assignmentId) =>
+        workspaceId == TranslationHost.Marketplace && assignmentTypeId == TranslationType.Id &&
+        requests.FrozenPair(assignmentId) is { } pair &&
+        eligibility.IsEligible(userId, pair.SourceLanguage, pair.TargetLanguage);
+}
+
+internal sealed class TranslationAssignmentAccess(AssignmentOperations operations, IHttpContextAccessor contexts)
+    : ITranslationAssignmentAccess
+{
+    public string WorkflowPath => $"{contexts.HttpContext?.Request.PathBase}/workspaces/{TranslationHost.Marketplace:D}/assignments";
+
+    public IReadOnlyList<Guid> AwardedRequests() =>
+        operations.Inbox(TranslationHost.Marketplace)?.Where(notice =>
+            notice.AssignmentTypeId == TranslationType.Id && notice.Kind == AssignmentNoticeKind.Awarded)
+            .Select(notice => notice.AssignmentId).ToArray() ?? [];
+
+    public bool HasConfirmedAward(Guid requestId) =>
+        operations.Inbox(TranslationHost.Marketplace)?.Any(notice => notice.AssignmentId == requestId &&
+            notice.AssignmentTypeId == TranslationType.Id && notice.Kind == AssignmentNoticeKind.AwardConfirmed) == true;
+
+    public bool CanUseDocuments(Guid requestId, TranslationOwner owner) =>
+        operations.AuthorizeResource(TranslationHost.Marketplace, requestId, AssignmentResource.Attachment) is { } grant &&
+        grant.AssignmentTypeId == TranslationType.Id && grant.OwnerId == owner.UserId &&
+        owner.WorkspaceId == owner.UserId && grant.OpaqueReference == requestId.ToString("D");
+}
+
+internal sealed class TranslationAssignmentPublication(AssignmentOperations operations) : ITranslationAssignmentPublication
+{
+    public TranslationPublishResult Publish(TranslationOffer offer)
+    {
+        var title = TranslationType.Name;
+        var languagePair = $"{offer.SourceLanguage} to {offer.TargetLanguage}";
+        var summary = offer.Summary is null ? languagePair : $"{languagePair}. {offer.Summary}";
+        var result = operations.PublishSource(TranslationHost.Marketplace, offer.RequestId,
+            new(TranslationType.Id, title, languagePair, AttachmentReference: offer.RequestId.ToString("D")),
+            new(title, summary));
+        return new(result.Outcome switch
+        {
+            AssignmentOutcome.Success => TranslationPublishStatus.Published,
+            AssignmentOutcome.Conflict => TranslationPublishStatus.Conflict,
+            _ => TranslationPublishStatus.Unavailable
+        }, result.Published is { } publication ? new(publication.AssignmentId, publication.Title, publication.Summary) : null);
+    }
+}
+
+internal sealed class TranslationEvents(IAssignmentPublisher publisher) : ITranslationEvents
+{
+    public ValueTask PublishedAsync(TranslationPublication publication) =>
+        publisher.PublishAsync(new(publication.RequestId, TranslationType.Id, publication.Title, publication.Summary));
+}

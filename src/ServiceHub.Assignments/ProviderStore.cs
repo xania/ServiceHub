@@ -49,6 +49,21 @@ internal sealed partial class AssignmentStore
     internal sealed class PublicationTransaction(SqliteConnection connection, SqliteTransaction transaction)
         : IDisposable
     {
+        public bool EnsureSourceDraft(Guid id, Guid workspace, Guid owner, CreateAssignmentDraft draft)
+        {
+            using var command = Command(connection, """
+                INSERT INTO assignments (id, workspace_id, owner_id, type_id, title, description, source_ref, attachment_ref)
+                VALUES ($id, $workspace, $owner, $type, $title, $description, $source, $attachment)
+                ON CONFLICT DO NOTHING;
+                SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
+                    AND type_id = $type AND source_ref IS $source AND attachment_ref IS $attachment;
+                """, ("$id", id), ("$workspace", workspace), ("$owner", owner), ("$type", draft.AssignmentTypeId),
+                ("$title", draft.Title), ("$description", draft.Description), ("$source", draft.SourceReference),
+                ("$attachment", draft.AttachmentReference));
+            command.Transaction = transaction;
+            return command.ExecuteScalar() is not null;
+        }
+
         public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
             AssignmentStore.Publish(transaction, workspace, owner, id, summary);
 
