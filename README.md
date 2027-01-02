@@ -223,3 +223,103 @@ Build before cutover. If generating invitations, do so while the new generation 
 The optional invitation command delivers a bearer URL in an interactive local admin terminal. Keep the URL out of CI, transcripts, logs and source control. Send it privately. The token expires after two days and is single-use. The recipient signs in with a supported account and explicitly accepts to join the existing seeded workspace. A public seed key grants no access. Old tokens fail on the new generation. Demo sessions require sign-in again after an app restart.
 
 See [the version 1 fixture format](snapshots/demo/README.md) for the data contract.
+
+## ServiceHub test deployment
+
+The CI workflow packages the existing Release build after both verification
+steps pass on a push to `main` in `xania/ServiceHub`. The separate **Deploy
+ServiceHub test site** job takes the immutable artifact from that build.
+Deployments run one at a time and skip a queued revision if it is no longer
+the tip of `main`. The job requires HTTPS `/health` to return both
+`status: ok` and the packaged commit SHA after the restart.
+
+### One-time setup, subject to owner approval
+
+1. Obtain explicit approval from the issue owner for the Azure role assignment,
+   activation, and first test release. Keep the repository variable
+   `SERVICEHUB_TEST_DEPLOY_ENABLED` unset until setup is complete.
+2. In the existing test app, confirm the F1 plan, the .NET 10 runtime and
+   working startup command, HTTPS Only, and disabled SCM and FTP basic
+   authentication. Keep the existing Google OAuth settings and redirect URI.
+   The approved Windows app's existing persistent settings are
+   `Storage__Path=D:\home\data\ServiceHub\profiles\routecontrol.db` and
+   `Marketplace__Directory=D:\home\data\ServiceHub\marketplace`.
+   The deployment pipeline uses Azure CLI to add only missing
+   `Storage__WorkspaceRoot=D:\home\data\ServiceHub\workspaces` and
+   `Forms__Directory=D:\home\data\ServiceHub\forms`, outside
+   `site/wwwroot`; it does nothing when both values are already correct.
+   It refuses a different or ambiguous existing workspace or Forms root
+   or changed central, marketplace, or package settings and confirms both
+   roots after an addition. It never migrates or resets a data store,
+   overwrites OAuth settings, or prints app setting values. Verify persistent
+   home storage and SQLite locking across restarts; if any live workspace
+   or Forms data is still inside the deployed tree, separate backed-up
+   migration and owner approval are required before enabling deployment.
+3. Configure the existing app once for local Run From Package
+   (`WEBSITE_RUN_FROM_PACKAGE=1`) and prebuilt ZIPs
+   (`SCM_DO_BUILD_DURING_DEPLOYMENT=false`). Confirm the app's first release
+   is ready before switching package mode. Releases upload application files
+   and restart the site. Setup and infrastructure changes are separate.
+   [Azure Run From Package setup](https://learn.microsoft.com/en-us/azure/app-service/deploy-run-package)
+4. Create the GitHub environment `servicehub-test` with deployment branches
+   restricted to the branch `main`. Set its `AZURE_WEBAPP_HOSTNAME` variable
+   to the existing app's default `azurewebsites.net` hostname, without a scheme
+   or path. An Entra administrator sets up a dedicated application and service
+   principal with issuer `https://token.actions.githubusercontent.com`,
+   audience `api://AzureADTokenExchange`, and subject
+   `repo:xania/ServiceHub:environment:servicehub-test`. The environment's
+   branch rule supplies the branch restriction for this subject. Keep client
+   and tenant IDs in the environment secrets `AZURE_CLIENT_ID` and
+   `AZURE_TENANT_ID`. Also configure `AZURE_SUBSCRIPTION_ID` and the complete
+   existing web app resource ID (`AZURE_WEBAPP_RESOURCE_ID`) as environment secrets.
+   Use federation without a client secret or publish profile. The Azure CLI
+   step verifies the resource ID matches the configured HTTPS Windows hostname.
+   [Azure OIDC setup](https://learn.microsoft.com/en-us/azure/app-service/deploy-github-actions)
+5. An Entra/Azure administrator creates the dedicated federated identity
+   and assigns a custom role at the existing web app resource scope only.
+   The deployment needs `Microsoft.Web/sites/read`,
+   `Microsoft.Web/sites/config/list/Action`, `Microsoft.Web/sites/config/Write`
+   and `Microsoft.Web/sites/publish/Action`. App Service authorizes settings
+   writes at app scope, not per setting; the versioned deployment script
+   restricts its writes to the two approved missing workspace/Forms keys. The site identity read uses the exact site REST endpoint, not the higher-level site show command that also requests configuration. The settings read uses the
+   exact App Service appsettings/list endpoint via Azure CLI rather than the
+   higher-level list command, which also reads slot configuration names.
+   The CLI setting update preserves existing values by reading and merging the
+   settings collection before writing it; do not change settings concurrently
+   as an administrator during deployment. Do not grant broad
+   built-in roles, resource-group/subscription assignments, application
+   creation, or role-assignment permissions to GitHub. Use that existing app
+   scope even if the role definition must be available at a parent scope.
+   [Kudu role requirements](https://learn.microsoft.com/en-us/azure/app-service/resources-kudu#rbac-permissions-required-to-access-kudu)
+6. Once approved and configured, set the repository variable
+   `SERVICEHUB_TEST_DEPLOY_ENABLED=true`. Use the next verified main push for
+   the authorized release. Compare OAuth, HTTPS and storage settings before
+   and after, confirm the expected SHA from `/health`, and use approved test
+   access to confirm existing profiles, workspaces and marketplace records
+   survive an app restart. Keep settings values and records out of CI logs.
+   Demo snapshot and reset operations remain separately initiated.
+
+### Failure recovery and rollback
+
+CI identifies packaging, Azure sign-in, ZIP deployment and post-deployment
+health failures by step. If a ZIP request timed out or was interrupted, check
+the existing app's deployment history and current `/health` first, since the
+server may still be finishing the upload. Retry a transient failure by rerunning
+the full CI run if its revision is still main. A superseded run skips release.
+
+For rollback, remove the enable variable and wait for active or queued releases
+to finish or cancel them, then confirm any server-side deployment has finished.
+Revert the faulty changes on main while deployment remains disabled. Let full
+CI verify and package the revert revision. Confirm it is still the exact tip
+of main and all required checks are green. When the owner approves deployment
+of that revert, re-enable the existing test deployment variable and rerun the
+full verified CI workflow for that exact main revision; a run completed while
+the variable was disabled does not itself deploy. Check HTTPS health returns
+the expected revert SHA and confirm persistent stores and OAuth settings
+remain intact. If an immediate rollback is approved, an authorized operator
+can instead deploy a retained known-good verified ZIP to the same app using
+`scripts/Deploy-ServiceHub.ps1` with its original revision and confirm that
+revision at `/health`. Retain known-good CI artifacts for the site's recovery
+window. Check database compatibility before reverting application code.
+Application rollback leaves the persistent stores in place. Re-enable
+automation only after the current main revision is ready for release.
