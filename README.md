@@ -145,6 +145,18 @@ profile ID as the Forms personal workspace key. Another host can supply its own
 binding, initialize a dedicated database, and compose the same UI and endpoints
 with `AddForms` and `MapForms`.
 
+The built-in Arabic vehicle authorization is a private draft with a versioned
+blank PDF. The owner can preview or download the last saved values. Any final
+legal wording requires separate product-owner approval.
+
+Preview and download use sandboxed Chromium with an offline page and an embedded
+Arabic font. Install Chromium using the Playwright script from the web build
+output, or set `Forms__ChromiumChannel=chrome` for an installed Google Chrome
+browser. The web process and verification process must have access to the browser
+and permission to start it with its own sandbox enabled.
+
+    pwsh src/ServiceHub.Web/bin/Release/net10.0/playwright.ps1 install chromium
+
 ## Translator onboarding
 
 Signed-in users can submit an application from the dashboard with directional

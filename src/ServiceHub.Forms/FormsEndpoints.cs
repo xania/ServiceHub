@@ -17,7 +17,10 @@ internal static class FormsEndpoints
         group.MapGet("/instances", Instances);
         group.MapGet("/instances/{id:guid}", Reopen);
         group.MapPost("/instances/{id:guid}", Save);
-        group.MapPost("/instances/{id:guid}/pdf", Download);
+        group.MapPost("/instances/{id:guid}/pdf", (HttpContext http, IFormsAccess access, FormsStore store, Guid id) =>
+            Render(http, access, store, id, preview: false));
+        group.MapPost("/instances/{id:guid}/preview", (HttpContext http, IFormsAccess access, FormsStore store, Guid id) =>
+            Render(http, access, store, id, preview: true));
         group.MapGet("/admin", Admin);
         group.MapPost("/admin", (HttpContext http, IFormsAccess access, FormsStore store) =>
             WriteTemplate(http, access, store, null));
@@ -45,8 +48,11 @@ internal static class FormsEndpoints
         if (PersonalOwner(http, access) is null)
             return Results.Forbid();
         var entry = FindPublished(store, id);
-        return entry is null ? Results.NotFound() : FormsPages.Edit(antiforgery.GetAndStoreTokens(http),
-            entry.Title, id, entry.Version, SampleInput.Empty, null);
+        if (entry is null)
+            return Results.NotFound();
+        var tokens = antiforgery.GetAndStoreTokens(http);
+        return id == VehicleTemplate.Id ? VehiclePages.Edit(tokens, null, null) :
+            FormsPages.Edit(tokens, entry.Title, id, entry.Version, SampleInput.Empty, null);
     }
 
     private static IResult Blank(HttpContext http, IFormsAccess access, FormsStore store, Guid id)
@@ -55,7 +61,8 @@ internal static class FormsEndpoints
             return Results.Forbid();
         var entry = FindPublished(store, id);
         return entry is null ? Results.NotFound()
-            : Results.File(SampleDefinition.Blank(entry.Version), "application/pdf", "blank-form.pdf");
+            : Results.File(id == VehicleTemplate.Id ? VehicleTemplate.Asset("BlankV1.pdf") :
+                SampleDefinition.Blank(entry.Version), "application/pdf", "blank-form.pdf");
     }
 
     private static async Task<IResult> Create(HttpContext http, IFormsAccess access, FormsStore store, Guid id)
@@ -63,8 +70,8 @@ internal static class FormsEndpoints
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
         var form = await http.Request.ReadFormAsync(http.RequestAborted);
-        if (SampleInput.Read(form) is not { } input || !TryVersion(form, out var version))
-            return InvalidInput();
+        if (ReadInput(form, id) is not { } input || !TryVersion(form, out var version))
+            return InvalidInput(id);
         return store.Create(owner, id, version, input) is { } instance
             ? Results.Redirect($"/forms/instances/{instance:D}") : Results.NotFound();
     }
@@ -74,8 +81,11 @@ internal static class FormsEndpoints
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
         var instance = store.FindOwned(owner, id);
-        return instance is null ? Results.NotFound() : FormsPages.Edit(antiforgery.GetAndStoreTokens(http),
-            instance.Title, instance.TemplateId, instance.Version, instance.Input, instance.Id);
+        if (instance is null)
+            return Results.NotFound();
+        var tokens = antiforgery.GetAndStoreTokens(http);
+        return instance.TemplateId == VehicleTemplate.Id ? VehiclePages.Edit(tokens, instance.Input.Vehicle, instance.Id) :
+            FormsPages.Edit(tokens, instance.Title, instance.TemplateId, instance.Version, instance.Input.Sample!, instance.Id);
     }
 
     private static IResult Instances(HttpContext http, IFormsAccess access, FormsStore store) =>
@@ -85,34 +95,58 @@ internal static class FormsEndpoints
     {
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
+        var instance = store.FindOwned(owner, id);
+        if (instance is null)
+            return Results.NotFound();
         var form = await http.Request.ReadFormAsync(http.RequestAborted);
-        if (SampleInput.Read(form) is not { } input)
-            return InvalidInput();
+        if (ReadInput(form, instance.TemplateId) is not { } input)
+            return InvalidInput(instance.TemplateId);
         return store.Save(owner, id, input)
             ? Results.Redirect($"/forms/instances/{id:D}") : Results.NotFound();
     }
 
-    private static IResult Download(HttpContext http, IFormsAccess access, FormsStore store, Guid id)
+    private static async Task<IResult> Render(HttpContext http, IFormsAccess access, FormsStore store, Guid id, bool preview)
     {
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
         var instance = store.FindOwned(owner, id);
         if (instance is null)
             return Results.NotFound();
-        var page = SampleDefinition.PageContent(instance.Version, instance.Input);
+        if (instance.TemplateId == VehicleTemplate.Id && instance.Input.Vehicle is { } vehicle)
+        {
+            using var font = VehicleTemplate.Asset("NotoNaskhArabic-Regular.ttf");
+            using var buffer = new MemoryStream();
+            await font.CopyToAsync(buffer, http.RequestAborted);
+            var html = VehiclePages.Document(vehicle, Convert.ToBase64String(buffer.ToArray()));
+            try
+            {
+                var bytes = await VehiclePdf.Render(html);
+                return Results.File(bytes, "application/pdf", preview ? null : "vehicle-authorization-v1.pdf");
+            }
+            catch (Microsoft.Playwright.PlaywrightException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        }
+
+        if (preview || instance.Input.Sample is not { } sample)
+            return Results.NotFound();
+        var page = SampleDefinition.PageContent(instance.Version, sample);
         var pdf = PdfDocument.SinglePage(page);
         return Results.File(pdf, "application/pdf", "completed-form.pdf");
     }
 
     private static IResult Admin(HttpContext http, IFormsAccess access, FormsStore store, IAntiforgery antiforgery) =>
         IsAdmin(http, access)
-            ? FormsPages.Manage(antiforgery.GetAndStoreTokens(http), store.Catalog(true)) : Results.Forbid();
+            ? FormsPages.Manage(antiforgery.GetAndStoreTokens(http), store.Catalog(true).Where(entry => entry.Id != VehicleTemplate.Id)) : Results.Forbid();
 
     private static async Task<IResult> WriteTemplate(HttpContext http, IFormsAccess access, FormsStore store, Guid? id)
     {
         if (!IsAdmin(http, access))
             return Results.Forbid();
         var form = await http.Request.ReadFormAsync(http.RequestAborted);
+        if (id == VehicleTemplate.Id)
+            return Results.Forbid();
         var title = form["title"].ToString().Trim();
         var description = form["description"].ToString().Trim();
         var terms = form["terms"].ToString().Trim();
@@ -132,8 +166,14 @@ internal static class FormsEndpoints
         int.TryParse(form["version"], NumberStyles.None, CultureInfo.InvariantCulture, out version)
         && SampleDefinition.Supports(version);
 
-    private static IResult InvalidInput() =>
-        Results.BadRequest("Enter 1 to 64 printable ASCII characters in each field and use the published template version.");
+    private static PrivateInput? ReadInput(IFormCollection form, Guid template) =>
+        template == VehicleTemplate.Id
+            ? VehicleInput.Read(form) is { } vehicle ? new(null, vehicle) : null
+            : SampleInput.Read(form) is { } sample ? new(sample, null) : null;
+
+    private static IResult InvalidInput(Guid template) => template == VehicleTemplate.Id
+        ? Results.BadRequest("أكمل الحقول المطلوبة، وتحقق من التواريخ وترتيب بداية الصلاحية ونهايتها.")
+        : Results.BadRequest("Enter 1 to 64 printable ASCII characters in each field and use the published template version.");
 
     private static bool IsAdmin(HttpContext http, IFormsAccess access) =>
         access.AuthenticatedUser(http.User) is { } user && access.MayManageCatalog(http.User, user);

@@ -26,7 +26,7 @@ internal static class FormsPages
     public static IResult Instances(IEnumerable<FormSummary> owned)
     {
         var instances = string.Concat(owned.Select(form =>
-            $"""<li><a href="/forms/instances/{form.Id:D}">{Encode(form.Title)} · {Encode(form.Label)}</a></li>"""));
+            $"""<li><a href="/forms/instances/{form.Id:D}">{Encode(form.Title)}{(form.Label.Length == 0 ? "" : $" · {Encode(form.Label)}")}</a></li>"""));
         return Page("Your private forms",
             instances.Length == 0 ? "<p>No saved forms.</p>" : $"<ul>{instances}</ul>");
     }

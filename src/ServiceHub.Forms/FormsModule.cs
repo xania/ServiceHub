@@ -70,4 +70,5 @@ internal sealed record CatalogEntry(Guid Id, string Title, string Description, s
 
 internal readonly record struct Owner(Guid UserId, Guid WorkspaceId);
 internal sealed record FormSummary(Guid Id, string Title, string Label);
-internal sealed record PrivateForm(Guid Id, Guid TemplateId, int Version, string Title, SampleInput Input);
+internal sealed record PrivateForm(Guid Id, Guid TemplateId, int Version, string Title, PrivateInput Input);
+internal sealed record PrivateInput(SampleInput? Sample, VehicleInput? Vehicle);
