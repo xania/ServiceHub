@@ -4,6 +4,9 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.TestHost;
 using ServiceHub.Assignments;
 using ServiceHub.Forms;
+using ServiceHub.Translation;
+using ServiceHub.Web;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace ServiceHub.Tests;
@@ -40,7 +43,15 @@ public sealed partial class SignInTests
         GrantMembership((await GetProfile(http, other)).Id, workspace);
         GrantMembership((await GetProfile(http, ordinary)).Id, workspace);
 
+        var types = Assert.Single(app.Services.GetServices<AssignmentTypes>());
+        Assert.Contains(types.All, item => item.AssignmentTypeId == TranslationType.Id);
+        Assert.Contains(types.All, item => item.AssignmentTypeId == FormsPublication.SyntheticTemplateId);
+        var translationRoot = $"/workspaces/{TranslationHost.Marketplace:D}/assignments";
         var root = $"/workspaces/{workspace}/assignments";
+        await Expect(AssignmentRequest(http, HttpMethod.Put,
+            $"{root}/api/subscriptions/{TranslationType.Id:D}", winner), HttpStatusCode.NotFound);
+        await Expect(AssignmentRequest(http, HttpMethod.Put,
+            $"{translationRoot}/api/subscriptions/{FormsPublication.SyntheticTemplateId:D}", winner), HttpStatusCode.NotFound);
         var type = FormsPublication.SyntheticTemplateId;
         var subscription = $"{root}/api/subscriptions/{type:D}";
         await Expect(AssignmentRequest(http, HttpMethod.Put, subscription, winner), HttpStatusCode.OK);
@@ -75,6 +86,9 @@ public sealed partial class SignInTests
             HttpStatusCode.Redirect);
         await Expect(FormRequest(http, offer, owner, ownerForm, fields), HttpStatusCode.Conflict);
         fields["revision"] = await OfferRevision(http, offer, owner);
+        fields["workspace"] = TranslationHost.Marketplace.ToString("D");
+        await Expect(FormRequest(http, offer, owner, ownerForm, fields), HttpStatusCode.NotFound);
+        fields["workspace"] = workspace;
         var submissions = await Task.WhenAll(FormRequest(http, offer, owner, ownerForm, fields),
             FormRequest(http, offer, owner, ownerForm, fields));
         foreach (var response in submissions)
@@ -83,6 +97,10 @@ public sealed partial class SignInTests
                 Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         }
 
+        fields["summary"] = "A changed summary is not an identical retry.";
+        await Expect(FormRequest(http, offer, owner, ownerForm, fields), HttpStatusCode.Conflict);
+        fields["summary"] = "Review a sample record.";
+        Assert.Empty(await ReadAssignments<OwnerAssignment[]>(http, translationRoot + "/api/owned", owner));
         var owned = Assert.Single(await ReadAssignments<OwnerAssignment[]>(http, root + "/api/owned", owner));
         Assert.Equal(type, owned.AssignmentTypeId);
         Assert.NotEqual(instance.Split('/')[^1], owned.AssignmentId.ToString("D"));

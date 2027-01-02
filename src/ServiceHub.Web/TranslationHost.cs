@@ -54,7 +54,7 @@ internal static class TranslationHost
         AssignmentType translation = new(TranslationType.Id, TranslationType.Name, RequiresSourceWorkflow: true);
         services.AddAssignments(assignments, enableForms
             ? [translation, new(FormsPublication.SyntheticTemplateId, FormsPublication.SyntheticTemplateName,
-                RequiresSourceWorkflow: true, AllowsDirectResourceDelivery: true)]
+                RequiresSourceWorkflow: true) { AllowsDirectResourceDelivery = true }]
             : [translation]);
         services.AddTranslation(documents);
     }

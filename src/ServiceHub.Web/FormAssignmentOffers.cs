@@ -99,6 +99,7 @@ internal static class FormAssignmentOffers
             var reference = grant.OpaqueReference.AsSpan();
             var stream = grant.Resource == AssignmentResource.Attachment && reference.Length == 64 &&
                 Guid.TryParseExact(reference[..32], "N", out var instance) &&
+                grant.WorkspaceId != TranslationHost.Marketplace &&
                 workspaces.CanAccess(grant.OwnerId, grant.WorkspaceId)
                 ? forms.OpenPdf(grant.OwnerId, instance, grant.AssignmentTypeId, grant.AssignmentId,
                     reference[32..].ToString()) : null;

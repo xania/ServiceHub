@@ -148,6 +148,8 @@ public sealed class TranslatorOnboardingTests : IDisposable
         var wrong = CreateUser(users, "wrong");
         var reviewer = CreateUser(users, "reviewer");
         builder.Configuration["TranslatorOnboarding:ReviewerIds"] = reviewer.ToString("D");
+        builder.Configuration["Assignments:Directory"] = Path.Combine(path + ".translation", "assignments");
+        builder.Configuration["Assignments:ProviderIds"] = matching.ToString("D");
         await using var app = ServiceHubApplication.Build(builder);
         AddTestSignIn(app);
         await app.StartAsync();

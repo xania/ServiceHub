@@ -1,6 +1,9 @@
 namespace ServiceHub.Assignments;
 
-public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName, bool RequiresSourceWorkflow = false, bool AllowsDirectResourceDelivery = false);
+public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName, bool RequiresSourceWorkflow = false)
+{
+    public bool AllowsDirectResourceDelivery { get; init; }
+}
 
 public sealed record CreateAssignmentDraft(Guid AssignmentTypeId, string Title, string Description,
     string? SourceReference = null, string? AttachmentReference = null);

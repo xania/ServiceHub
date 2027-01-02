@@ -235,7 +235,7 @@ public static class ServiceHubApplication
     internal sealed record ApplicationStorage(string Central, string Workspaces, string Marketplace, string Forms,
         string? Assignments)
     {
-        public string[] PrivateFormsAndWorkspacePaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
+        private string[] PrivateFormsAndWorkspacePaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
             .. SqliteStoragePaths.DatabaseFiles(Forms)];
 
         public string[] ProtectedPaths =>
