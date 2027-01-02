@@ -9,6 +9,8 @@
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <EmbeddedResource Include="vehicle-authorization-ar-synthetic.json" LogicalName="ServiceHub.Tests.vehicle-authorization-ar-synthetic.json" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../src/ServiceHub.Web/ServiceHub.Web.csproj" />
     <ProjectReference Include="../../src/ServiceHub.Assignments/ServiceHub.Assignments.csproj" />

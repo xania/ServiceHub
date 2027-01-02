@@ -46,7 +46,11 @@ public sealed partial class SignInTests
         Assert.Equal("Training dispatch for fictional Alder depot.", DemoNote(first, target));
         Assert.Equal("Training dispatch for fictional Fern depot.", DemoNote(first, other));
         Assert.Equal(0L, DemoScalar(firstCentral, "SELECT count(*) FROM sqlite_schema WHERE name = 'demo_note'"));
-        Assert.Equal("Sample depot record", DemoScalar(first.Published.Forms, "SELECT title FROM templates"));
+        Assert.Equal(2L, DemoScalar(first.Published.Forms, "SELECT count(*) FROM templates"));
+        Assert.Equal("Sample depot record", DemoScalar(first.Published.Forms,
+            "SELECT title FROM templates WHERE id <> '226a908c-10b8-4d07-afcd-8bb7506abf6c'"));
+        Assert.Equal(0L, DemoScalar(first.Published.Forms,
+            "SELECT assignment_eligible FROM templates WHERE id = '226a908c-10b8-4d07-afcd-8bb7506abf6c'"));
         Assert.Equal(0L, DemoScalar(first.Published.Forms, "SELECT count(*) FROM instances"));
 
         UserProfile oldProfile;
