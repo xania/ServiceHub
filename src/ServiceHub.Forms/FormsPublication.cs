@@ -61,6 +61,25 @@ public sealed class FormsPublication
         access.AuthenticatedUser(principal) is { } user && access.PersonalWorkspace(user) is { } workspace
             ? new(user, workspace) : null;
 
+    public bool IsCurrent(Guid owner, Guid instance, Guid template, Guid publicationId, string revision) =>
+        template == SyntheticTemplateId && access.PersonalWorkspace(owner) is { } workspace &&
+        store.FindPublication(new(owner, workspace), instance) is { } saved &&
+        saved.PublicationId == publicationId && saved.Revision == revision;
+
+    // The caller holds this source validation through its assignment mutation.
+    // Lock order is Forms then Assignments, exactly as in source publication.
+    public FormOfferAuthorization? BeginCurrent(Guid owner, Guid instance, Guid template, Guid publicationId, string revision)
+    {
+        if (template != SyntheticTemplateId || access.PersonalWorkspace(owner) is not { } workspace)
+            return null;
+        var authorization = store.BeginOffer(new(owner, workspace), instance);
+        if (authorization is not null && authorization.Resource.PublicationId == publicationId &&
+            authorization.Resource.Revision == revision)
+            return authorization;
+        authorization?.Dispose();
+        return null;
+    }
+
     public Stream? OpenPdf(Guid owner, Guid instance, Guid template, Guid publicationId, string revision)
     {
         if (template != SyntheticTemplateId || access.PersonalWorkspace(owner) is not { } workspace ||

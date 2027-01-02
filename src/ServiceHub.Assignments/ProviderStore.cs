@@ -67,6 +67,9 @@ internal sealed partial class AssignmentStore
         public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
             AssignmentStore.Publish(transaction, workspace, owner, id, summary);
 
+        public AssignmentSourceContext? Source(Guid workspace, Guid type, Guid assignment) =>
+            AssignmentStore.Source(connection, transaction, workspace, type, assignment);
+
         public IReadOnlyList<Guid> Subscribers(Guid type) =>
             ReadIds(connection, "SELECT provider_id FROM subscriptions WHERE type_id = $type",
                 [("$type", type)], transaction);
@@ -110,6 +113,25 @@ internal sealed partial class AssignmentStore
         using var connection = Open();
         return ReadIds(connection, "SELECT type_id FROM subscriptions WHERE provider_id = $provider",
             [("$provider", provider)]);
+    }
+
+    public AssignmentSourceContext? Source(Guid workspace, Guid type, Guid assignment)
+    {
+        using var connection = Open();
+        return Source(connection, null, workspace, type, assignment);
+    }
+
+    private static AssignmentSourceContext? Source(SqliteConnection connection, SqliteTransaction? transaction,
+        Guid workspace, Guid type, Guid assignment)
+    {
+        using var command = Command(connection, """
+            SELECT owner_id, attachment_ref FROM assignments
+            WHERE id = $id AND workspace_id = $workspace AND type_id = $type AND state = 1
+            """, ("$id", assignment), ("$workspace", workspace), ("$type", type));
+        command.Transaction = transaction;
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(assignment, type, workspace, ReadId(reader, 0),
+            reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
     }
 
     public Guid? OpenType(Guid workspace, Guid assignment, Guid? owner = null)

@@ -166,6 +166,51 @@ public sealed partial class SignInTests
         await Expect(FormRequest(http, second, owner, ownerForm, FormFields("New private revision")),
             HttpStatusCode.Redirect);
         await Expect(Get(http, nextPdf, winner), HttpStatusCode.NotFound);
+        Assert.DoesNotContain(await ReadAssignments<AssignmentNotice[]>(http, root + "/api/inbox", winner),
+            notice => notice.AssignmentId == nextOffer.AssignmentId);
+
+        async Task<(string Instance, Guid Id)> PublishOpenForm()
+        {
+            var fresh = await CreateSavedForm(http, $"/forms/templates/{type:D}", owner, ownerForm);
+            fields["revision"] = await OfferRevision(http, fresh + "/offer", owner);
+            await Expect(FormRequest(http, fresh + "/offer", owner, ownerForm, fields), HttpStatusCode.Redirect);
+            var offerId = Assert.Single(await ReadAssignments<OwnerAssignment[]>(http, root + "/api/owned", owner),
+                item => item.State == AssignmentState.Published).AssignmentId;
+            await Expect(AssignmentRequest(http, HttpMethod.Post, $"{root}/api/{offerId:D}/interest", winner,
+                new AssignmentInterest()), HttpStatusCode.OK);
+            return (fresh, offerId);
+        }
+
+        async Task AssertStale(Guid id)
+        {
+            var endpoint = $"{root}/api/{id:D}";
+            Assert.DoesNotContain(await ReadAssignments<AssignmentListing[]>(http, root + "/api/catalog", winner),
+                item => item.AssignmentId == id);
+            Assert.DoesNotContain(await ReadAssignments<AssignmentNotice[]>(http, root + "/api/inbox", winner),
+                item => item.AssignmentId == id);
+            Assert.Empty(await ReadAssignments<Guid[]>(http, endpoint + "/interest", owner));
+            await Expect(AssignmentRequest(http, HttpMethod.Post, endpoint + "/interest", other,
+                new AssignmentInterest()), HttpStatusCode.NotFound);
+            await Expect(AssignmentRequest(http, HttpMethod.Post, endpoint + "/award", owner,
+                new AssignmentAward(winnerId, false, true)), HttpStatusCode.Conflict);
+            await Expect(Get(http, $"{root}/{id:D}/resources/Attachment", winner), HttpStatusCode.NotFound);
+        }
+
+        var edited = await PublishOpenForm();
+        await Expect(FormRequest(http, edited.Instance, owner, ownerForm, FormFields("Changed before award")),
+            HttpStatusCode.Redirect);
+        await AssertStale(edited.Id);
+        await Expect(AssignmentRequest(http, HttpMethod.Delete, $"{root}/api/{edited.Id:D}/publication", owner),
+            HttpStatusCode.OK);
+
+        var toggled = await PublishOpenForm();
+        var disabled = OfferTemplateFields("Synthetic sample", "1");
+        disabled.Remove("eligible");
+        await Expect(FormRequest(http, adminUrl, owner, ownerForm, disabled), HttpStatusCode.Redirect);
+        await AssertStale(toggled.Id);
+        await Expect(FormRequest(http, adminUrl, owner, ownerForm, OfferTemplateFields("Synthetic sample", "1")),
+            HttpStatusCode.Redirect);
+        await AssertStale(toggled.Id);
     }
 
     private static async Task<string> CreateSavedForm(HttpClient client, string template, string session,

@@ -97,8 +97,10 @@ public sealed partial class AssignmentOperations
         var result = publication.Publish(workspaceId, owner, assignmentId, summary);
         if (result.Published is { } published)
         {
+            var source = RequiresDirectSource(published.AssignmentTypeId)
+                ? publication.Source(workspaceId, published.AssignmentTypeId, assignmentId) : null;
             var recipients = publication.Subscribers(published.AssignmentTypeId)
-                .Where(provider => provider != owner && Eligible(provider, workspaceId, published.AssignmentTypeId, assignmentId))
+                .Where(provider => provider != owner && Eligible(provider, workspaceId, published.AssignmentTypeId, assignmentId, source))
                 .ToArray();
             publication.AddNotices(assignmentId, recipients);
         }

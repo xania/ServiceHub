@@ -45,7 +45,7 @@ internal static class TranslationHost
             StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToImmutableHashSet() : ImmutableHashSet<Guid>.Empty;
         services.AddScoped<IAssignmentProviderEligibility>(services => new TranslationRole(
             services.GetRequiredService<ITranslatorEligibility>(), services.GetRequiredService<ITranslationRequestLanguages>(),
-            services.GetRequiredService<FormsPublication>(), providers, enableForms));
+            services.GetRequiredService<FormsPublication>(), services.GetRequiredService<SqliteUsers>(), providers, enableForms));
         if (enableForms)
             services.AddScoped<IAssignmentResourceAccess, FormAssignmentOffers.PdfAccess>();
         services.AddScoped<ITranslationAssignmentAccess, TranslationAssignmentAccess>();
@@ -78,7 +78,7 @@ internal sealed class TranslationMarketplaceAccess(SqliteUsers users, bool enabl
 }
 
 internal sealed class TranslationRole(ITranslatorEligibility eligibility, ITranslationRequestLanguages requests,
-    FormsPublication forms, ImmutableHashSet<Guid> formProviders, bool enableForms)
+    FormsPublication forms, SqliteUsers users, ImmutableHashSet<Guid> formProviders, bool enableForms)
     : IAssignmentProviderEligibility
 {
     public bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId) =>
@@ -90,7 +90,28 @@ internal sealed class TranslationRole(ITranslatorEligibility eligibility, ITrans
         workspaceId == TranslationHost.Marketplace
             ? assignmentTypeId == TranslationType.Id && requests.FrozenPair(assignmentId) is { } pair &&
                 eligibility.IsEligible(userId, pair.SourceLanguage, pair.TargetLanguage)
-            : IsEligible(userId, workspaceId, assignmentTypeId);
+            : false;
+
+    public bool IsEligible(Guid userId, AssignmentSourceContext source) =>
+        FormSource(userId, source, out var instance, out var revision) &&
+        forms.IsCurrent(source.OwnerId, instance, source.AssignmentTypeId, source.AssignmentId, revision);
+
+    public IDisposable? BeginEligibility(Guid userId, AssignmentSourceContext source) =>
+        FormSource(userId, source, out var instance, out var revision)
+            ? forms.BeginCurrent(source.OwnerId, instance, source.AssignmentTypeId, source.AssignmentId, revision) : null;
+
+    private bool FormSource(Guid userId, AssignmentSourceContext source, out Guid instance, out string revision)
+    {
+        instance = Guid.Empty;
+        revision = "";
+        if (source.WorkspaceId == TranslationHost.Marketplace || !IsEligible(userId, source.WorkspaceId, source.AssignmentTypeId) ||
+            users.FindMembership(new UserId(source.OwnerId), new WorkspaceId(source.WorkspaceId)) is null ||
+            source.AttachmentReference is not { Length: 64 } reference ||
+            !Guid.TryParseExact(reference.AsSpan(0, 32), "N", out instance))
+            return false;
+        revision = reference[32..];
+        return true;
+    }
 }
 
 internal sealed class TranslationAssignmentAccess(AssignmentOperations operations, IHttpContextAccessor contexts)
