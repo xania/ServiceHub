@@ -32,7 +32,7 @@ internal static class FormsPages
     }
 
     public static IResult Edit(AntiforgeryTokenSet tokens, string title, Guid template, int version,
-        SampleInput input, Guid? instance)
+        SampleInput input, Guid? instance, bool canOffer = false)
     {
         var action = instance is { } id ? $"/forms/instances/{id:D}" : $"/forms/templates/{template:D}";
         var download = instance is null ? "" : $"""
@@ -49,6 +49,7 @@ internal static class FormsPages
               <button>Save private form</button>
             </form>
             {download}
+            {(canOffer ? $"""<p><a href="{action}/offer">Offer as assignment</a></p>""" : "")}
             """);
     }
 
@@ -72,12 +73,15 @@ internal static class FormsPages
                 <option value="2" {(entry?.Version == 2 ? "selected" : "")}>2</option>
               </select></label></p>
               <p><label><input type="checkbox" name="active" {(entry?.Active == true ? "checked" : "")}> Published</label></p>
-              <p><label><input type="checkbox" name="eligible" {(entry?.AssignmentEligible == true ? "checked" : "")}> Eligible for future assignment</label></p>
+              {(entry?.Id == FormsPublication.SyntheticTemplateId ? Eligibility(entry) : "")}
               <button>Save template</button>
             </form>
             </section>
             """;
     }
+
+    private static string Eligibility(CatalogEntry entry) =>
+        $"""<p><label><input type="checkbox" name="eligible" {(entry.AssignmentEligible ? "checked" : "")}> Allow assignment offers</label></p>""";
 
     private static string Token(AntiforgeryTokenSet tokens) =>
         $"""<input type="hidden" name="{Encode(tokens.FormFieldName)}" value="{Encode(tokens.RequestToken)}">""";

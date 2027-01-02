@@ -9,6 +9,8 @@ namespace ServiceHub.Assignments;
 
 public static class AssignmentModule
 {
+    public static string DatabasePath(string directory) => Path.Combine(Path.GetFullPath(directory), "assignments.db");
+
     public static IServiceCollection AddAssignments(this IServiceCollection services, string storageDirectory,
         params AssignmentType[] types)
     {

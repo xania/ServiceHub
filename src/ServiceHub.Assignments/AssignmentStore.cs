@@ -10,10 +10,11 @@ internal sealed partial class AssignmentStore
 
     public AssignmentStore(string directory)
     {
-        var root = Directory.CreateDirectory(Path.GetFullPath(directory));
+        var path = AssignmentModule.DatabasePath(directory);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(root.FullName, "assignments.db"),
+            DataSource = path,
             Pooling = false
         }.ToString();
 

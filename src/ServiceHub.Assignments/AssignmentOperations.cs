@@ -18,6 +18,7 @@ public sealed class AssignmentTypes
 
     public IEnumerable<AssignmentType> All => types.Values;
     internal bool Contains(Guid id) => types.ContainsKey(id);
+    internal bool AllowsDraft(Guid id) => types.TryGetValue(id, out var type) && !type.RequiresSource;
 }
 
 public sealed partial class AssignmentOperations
@@ -43,7 +44,7 @@ public sealed partial class AssignmentOperations
         if (AuthorizedUser(workspaceId) is not Guid owner)
             return new(AssignmentOutcome.NotFound);
 
-        if (!types.Contains(draft.AssignmentTypeId) || !ValidText(draft.Title, 120) ||
+        if (!types.AllowsDraft(draft.AssignmentTypeId) || !ValidText(draft.Title, 120) ||
             !ValidText(draft.Description, 2000) || draft.SourceReference is { Length: > 1024 } ||
             draft.AttachmentReference is { Length: > 1024 })
             return new(AssignmentOutcome.Invalid);
@@ -63,15 +64,37 @@ public sealed partial class AssignmentOperations
 
         using var publication = store.BeginPublication();
         var result = publication.Publish(workspaceId, owner, assignmentId, summary);
+        CompletePublication(publication, result, workspaceId, owner);
+        return result;
+    }
+
+    public AssignmentResult PublishSource(Guid workspaceId, Guid publicationId, Guid typeId,
+        DiscoverySummary summary, string attachmentReference)
+    {
+        if (AuthorizedUser(workspaceId) is not Guid owner)
+            return new(AssignmentOutcome.NotFound);
+        if (publicationId == Guid.Empty || !types.Contains(typeId) ||
+            !ValidText(summary.Title, 120) || !ValidText(summary.Summary, 500) ||
+            !ValidText(attachmentReference, 1024))
+            return new(AssignmentOutcome.Invalid);
+
+        using var publication = store.BeginPublication();
+        var result = publication.InsertPublished(workspaceId, owner, publicationId, typeId, summary, attachmentReference);
+        CompletePublication(publication, result, workspaceId, owner);
+        return result;
+    }
+
+    private void CompletePublication(AssignmentStore.PublicationTransaction publication, AssignmentResult result,
+        Guid workspaceId, Guid owner)
+    {
         if (result.Published is { } published)
         {
             var recipients = publication.Subscribers(published.AssignmentTypeId)
                 .Where(provider => provider != owner && Eligible(provider, workspaceId, published.AssignmentTypeId))
                 .ToArray();
-            publication.AddNotices(assignmentId, recipients);
+            publication.AddNotices(published.AssignmentId, recipients);
         }
         publication.Commit();
-        return result;
     }
 
     public AssignmentResult Withdraw(Guid workspaceId, Guid assignmentId) =>

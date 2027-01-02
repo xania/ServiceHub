@@ -8,14 +8,15 @@ namespace ServiceHub.Forms;
 
 internal static class FormsEndpoints
 {
-    public static void Map(RouteGroupBuilder group)
+    public static void Map(RouteGroupBuilder group, bool offerEnabled)
     {
         group.MapGet("", Catalog);
         group.MapGet("/templates/{id:guid}", NewForm);
         group.MapGet("/templates/{id:guid}/blank", Blank);
         group.MapPost("/templates/{id:guid}", Create);
         group.MapGet("/instances", Instances);
-        group.MapGet("/instances/{id:guid}", Reopen);
+        group.MapGet("/instances/{id:guid}", (HttpContext http, IFormsAccess access, FormsStore store,
+            IAntiforgery antiforgery, Guid id) => Reopen(http, access, store, antiforgery, id, offerEnabled));
         group.MapPost("/instances/{id:guid}", Save);
         group.MapPost("/instances/{id:guid}/pdf", Download);
         group.MapGet("/admin", Admin);
@@ -69,13 +70,15 @@ internal static class FormsEndpoints
             ? Results.Redirect($"/forms/instances/{instance:D}") : Results.NotFound();
     }
 
-    private static IResult Reopen(HttpContext http, IFormsAccess access, FormsStore store, IAntiforgery antiforgery, Guid id)
+    private static IResult Reopen(HttpContext http, IFormsAccess access, FormsStore store, IAntiforgery antiforgery,
+        Guid id, bool offerEnabled)
     {
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
         var instance = store.FindOwned(owner, id);
         return instance is null ? Results.NotFound() : FormsPages.Edit(antiforgery.GetAndStoreTokens(http),
-            instance.Title, instance.TemplateId, instance.Version, instance.Input, instance.Id);
+            instance.Title, instance.TemplateId, instance.Version, instance.Input, instance.Id,
+            offerEnabled && store.CanOffer(instance.TemplateId, instance.Version));
     }
 
     private static IResult Instances(HttpContext http, IFormsAccess access, FormsStore store) =>
@@ -121,7 +124,8 @@ internal static class FormsEndpoints
             return Results.BadRequest("Enter a title and a supported version within the field limits.");
 
         var entry = new CatalogEntry(id ?? Guid.NewGuid(), title, description, terms,
-            form["active"] == "on", version, form["eligible"] == "on");
+            form["active"] == "on", version,
+            id == FormsPublication.SyntheticTemplateId && form["eligible"] == "on");
         return store.WriteTemplate(entry, id is null) ? Results.Redirect("/forms/admin") : Results.NotFound();
     }
 

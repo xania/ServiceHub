@@ -31,6 +31,8 @@ client secret through a private environment or secret manager.
 | `Marketplace__Directory` | Optional directory for the global `marketplace.db` file. Defaults to `data/marketplace` under the application content root. |
 | `Forms__Directory` | Optional private directory for `forms.db`. Defaults to `data/forms` under the application content root. |
 | `Forms__CatalogAdministrators` | Comma-separated internal profile GUIDs allowed to manage the Forms catalog. An empty setting grants nobody catalog access. |
+| `Assignments__Directory` | Enables workspace Assignments and form offers. Use a dedicated private directory. Omit it to keep the independent Forms workflow. |
+| `Assignments__ProviderIds` | Comma-separated internal profile GUIDs eligible for the synthetic form type in their workspaces. An empty setting grants no provider eligibility. |
 
 The default central database filename `routecontrol.db` is retained for compatibility.
 If the `ServiceHub.Web` content root has a sibling `RouteControl.Web/data`
@@ -49,6 +51,19 @@ and secrets out of Git.
 
 The marketplace store opens when the marketplace service is first used. Keep its
 directory on application-controlled storage outside workspace storage.
+
+The Forms offer adapter supports an explicitly seeded synthetic template. The
+Forms catalog administrator can disable its assignment offers. Other templates
+remain private. An owner chooses a workspace, writes the public summary, and
+selects the saved PDF before publishing. The offer uses the logical template's
+GUID. Providers subscribe through their workspace's Assignments page.
+
+Each saved form can back one offer. Repeated identical requests reuse it. A
+Forms-owned transaction keeps the approved revision and template eligibility
+stable while Assignments commits the offer and subscription notices. A later
+edit or eligibility change invalidates the PDF reference. Owners can withdraw
+the safe listing before award or revoke download access after award. An award
+only opens the selected PDF when the owner also checks the attachment grant.
 
 ## Identity and access
 

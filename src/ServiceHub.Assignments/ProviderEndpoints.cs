@@ -23,12 +23,15 @@ internal static class ProviderEndpoints
             AssignmentOperations operations) => AssignmentModule.Respond(operations.ExpressInterest(workspaceId, assignmentId, interest)));
         api.MapPost("/{assignmentId:guid}/award", (Guid workspaceId, Guid assignmentId, AssignmentAward award,
             AssignmentOperations operations) => AssignmentModule.Respond(operations.Award(workspaceId, assignmentId, award)));
+        api.MapDelete("/{assignmentId:guid}/resource-grants", (Guid workspaceId, Guid assignmentId,
+            AssignmentOperations operations) => AssignmentModule.Respond(operations.RevokeResources(workspaceId, assignmentId)));
         routes.MapGet("/{assignmentId:guid}/handoff", (Guid workspaceId, Guid assignmentId, AssignmentOperations operations) =>
             Read(operations.Handoff(workspaceId, assignmentId)));
         routes.MapGet("/{assignmentId:guid}/resources/{resource}", OpenResource);
         routes.MapPost("/subscriptions/{typeId:guid}", AssignmentPages.Subscription);
         routes.MapPost("/{assignmentId:guid}/interest", AssignmentPages.Interest);
         routes.MapPost("/{assignmentId:guid}/award", AssignmentPages.Award);
+        routes.MapPost("/{assignmentId:guid}/revoke-resources", AssignmentPages.RevokeResources);
     }
 
     private static IResult Read<T>(T? value) where T : class =>

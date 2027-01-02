@@ -71,6 +71,10 @@ public sealed partial class AssignmentOperations
         return grant is not null && Eligible(user, workspace, grant.AssignmentTypeId) ? grant : null;
     }
 
+    public AssignmentResult RevokeResources(Guid workspace, Guid assignment) =>
+        AuthorizedUser(workspace) is Guid owner && store.RevokeResources(workspace, assignment, owner)
+            ? new(AssignmentOutcome.Success, assignment) : new(AssignmentOutcome.NotFound);
+
     public AssignmentHandoff? Handoff(Guid workspace, Guid assignment)
     {
         if (AuthorizedUser(workspace) is not Guid user || store.Handoff(workspace, assignment, user) is not { } handoff ||

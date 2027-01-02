@@ -52,6 +52,29 @@ internal sealed partial class AssignmentStore
         public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
             AssignmentStore.Publish(transaction, workspace, owner, id, summary);
 
+        public AssignmentResult InsertPublished(Guid workspace, Guid owner, Guid id, Guid type,
+            DiscoverySummary summary, string reference)
+        {
+            using var command = Command(connection, """
+                INSERT INTO assignments (id, workspace_id, owner_id, type_id, title, description,
+                    attachment_ref, state, public_title, public_summary)
+                VALUES ($id, $workspace, $owner, $type, $title, $summary, $reference, 1, $title, $summary)
+                ON CONFLICT(id) DO NOTHING
+                """, ("$id", id), ("$workspace", workspace), ("$owner", owner), ("$type", type),
+                ("$title", summary.Title), ("$summary", summary.Summary), ("$reference", reference));
+            command.Transaction = transaction;
+            if (command.ExecuteNonQuery() == 1)
+                return new(AssignmentOutcome.Success, id, new(id, type, summary.Title, summary.Summary));
+
+            command.CommandText = """
+                SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
+                    AND type_id = $type AND state = 1 AND attachment_ref = $reference
+                    AND public_title = $title AND public_summary = $summary
+                """;
+            return command.ExecuteScalar() is not null
+                ? new(AssignmentOutcome.Success, id) : new(AssignmentOutcome.Conflict);
+        }
+
         public IReadOnlyList<Guid> Subscribers(Guid type) =>
             ReadIds(connection, "SELECT provider_id FROM subscriptions WHERE type_id = $type",
                 [("$type", type)], transaction);
@@ -195,6 +218,18 @@ internal sealed partial class AssignmentStore
         return reader.Read() && !reader.IsDBNull(2)
             ? new(assignment, ReadId(reader, 0), workspace, ReadId(reader, 1), provider, resource, reader.GetString(2))
             : null;
+    }
+
+    public bool RevokeResources(Guid workspace, Guid assignment, Guid owner)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE awards SET share_source = 0, share_attachment = 0
+            WHERE assignment_id = $id AND EXISTS (
+                SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
+            )
+            """, ("$id", assignment), ("$workspace", workspace), ("$owner", owner));
+        return command.ExecuteNonQuery() == 1;
     }
 
     public (Guid Type, Guid Provider, string? Contact)? Handoff(Guid workspace, Guid assignment, Guid user)

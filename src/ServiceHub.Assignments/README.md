@@ -14,6 +14,13 @@ text and a type ID. Sources supply opaque references through their trusted route
 The module requires workspace access and keeps reference values out of discovery,
 notifications and contact handoff.
 
+Types marked `RequiresSource` are excluded from generic drafts. A trusted source
+route can use `PublishSource` to publish a safe summary and an approved opaque
+attachment reference in one transaction with the usual subscription notices.
+The source supplies a stable publication ID. The same request returns that ID
+without a second event. Another summary, resource, workspace, or withdrawn offer
+with the same ID conflicts.
+
 Publication requires a separately entered discovery title and summary. The owner
 approves these fields and must exclude sensitive information. Discovery requires
 workspace access, current eligibility and a subscription with the exact type GUID.
@@ -56,3 +63,7 @@ The JSON API includes `/api/subscription-types`, `/api/subscriptions`,
 The handoff and download routes are `/{assignmentId}/handoff` and
 `/{assignmentId}/resources/{Source|Attachment}`. Hosts should keep request and
 response bodies out of logs.
+
+Owners can revoke an award's resource grants from the workspace page or with
+`DELETE /api/{assignmentId}/resource-grants`. The award and optional contact
+handoff remain recorded. Withdrawal closes an unawarded offer.
