@@ -142,7 +142,15 @@ public static class ServiceHubApplication
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+        var revisionPath = Path.Combine(AppContext.BaseDirectory, "deployment-revision.txt");
+        var revision = File.Exists(revisionPath) ? File.ReadAllText(revisionPath) : null;
+        app.MapGet("/health", (HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return revision is null
+                ? Results.Ok(new { status = "ok" })
+                : Results.Ok(new { status = "ok", revision });
+        }).AllowAnonymous();
         app.MapGet("/", () => Page("ServiceHub", """<a href="/dashboard">Dashboard</a>"""))
             .AllowAnonymous();
         app.MapGet("/login", () => googleEnabled
