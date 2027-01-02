@@ -160,6 +160,19 @@ profile ID as the Forms personal workspace key. Another host can supply its own
 binding, initialize a dedicated database, and compose the same UI and endpoints
 with `AddForms` and `MapForms`.
 
+The built-in Arabic vehicle authorization is a private draft with a versioned
+blank PDF. The owner can preview or download the last saved values. Any final
+legal wording requires separate product-owner approval.
+
+The renderer overlays saved values onto the exact paired, approved synthetic
+blank PDF and named field manifest from commit
+`8b2732a574e373c907dd5f9245be9b3b4d79a0ea`. The original page and blank
+manual signature are preserved; non-fitting values are rejected rather than
+truncated. Unicode bidi shaping uses embedded OFL Noto Naskh Arabic and Noto Sans
+fonts (Latin font source: Google Fonts commit
+`2984c575fdce412ee02b2baaba67672b9a9434d8`). No browser, external rendering
+service, temporary PDF or user data in source control is required.
+
 ## Translator onboarding
 
 Signed-in users can submit an application from the dashboard with directional

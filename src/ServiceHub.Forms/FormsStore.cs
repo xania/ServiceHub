@@ -1,10 +1,11 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace ServiceHub.Forms;
 
 internal sealed partial class FormsStore(string databasePath)
 {
-    public const long SchemaVersion = 52001;
+    public const long SchemaVersion = 52002;
 
     public void RequireSchema()
     {
@@ -16,7 +17,7 @@ internal sealed partial class FormsStore(string databasePath)
 
         command.CommandText = """
             SELECT id, title, description, terms, active, version, assignment_eligible FROM templates LIMIT 0;
-            SELECT id, template_id, version, owner_id, workspace_id, label, reference FROM instances LIMIT 0;
+            SELECT id, template_id, version, owner_id, workspace_id, label, reference, vehicle_input FROM instances LIMIT 0;
             """;
         using var rows = command.ExecuteReader();
         rows.NextResult();
@@ -37,33 +38,52 @@ internal sealed partial class FormsStore(string databasePath)
             transaction.Commit();
             return;
         }
-        command.CommandText = "SELECT count(*) FROM sqlite_schema";
-        if (!Equals(version, 0L) || !Equals(command.ExecuteScalar(), 0L))
+        if (Equals(version, 0L))
+        {
+            command.CommandText = "SELECT count(*) FROM sqlite_schema";
+            if (!Equals(command.ExecuteScalar(), 0L))
+                throw new InvalidOperationException("Expected a dedicated Forms database.");
+
+            command.CommandText = """
+                CREATE TABLE templates (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    terms TEXT NOT NULL,
+                    active INTEGER NOT NULL CHECK (active IN (0, 1)),
+                    version INTEGER NOT NULL CHECK (version > 0),
+                    assignment_eligible INTEGER NOT NULL CHECK (assignment_eligible IN (0, 1))
+                );
+                CREATE TABLE instances (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    template_id TEXT NOT NULL REFERENCES templates(id),
+                    version INTEGER NOT NULL CHECK (version > 0),
+                    owner_id TEXT NOT NULL,
+                    workspace_id TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    reference TEXT NOT NULL
+                );
+                CREATE INDEX instances_owner ON instances(owner_id, workspace_id);
+                """;
+            command.ExecuteNonQuery();
+        }
+        else if (!Equals(version, 52001L))
             throw new InvalidOperationException("Expected a dedicated Forms database.");
 
+        var vehicle = VehicleTemplate.Entry;
         command.CommandText = $"""
-            CREATE TABLE templates (
-                id TEXT PRIMARY KEY NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                terms TEXT NOT NULL,
-                active INTEGER NOT NULL CHECK (active IN (0, 1)),
-                version INTEGER NOT NULL CHECK (version > 0),
-                assignment_eligible INTEGER NOT NULL CHECK (assignment_eligible IN (0, 1))
-            );
-            CREATE TABLE instances (
-                id TEXT PRIMARY KEY NOT NULL,
-                template_id TEXT NOT NULL REFERENCES templates(id),
-                version INTEGER NOT NULL CHECK (version > 0),
-                owner_id TEXT NOT NULL,
-                workspace_id TEXT NOT NULL,
-                label TEXT NOT NULL,
-                reference TEXT NOT NULL
-            );
-            CREATE INDEX instances_owner ON instances(owner_id, workspace_id);
+            ALTER TABLE instances ADD COLUMN vehicle_input TEXT;
+            INSERT INTO templates(id, title, description, terms, active, version, assignment_eligible)
+            VALUES ($id, $title, $description, $terms, 1, $version, 0);
             PRAGMA user_version = {SchemaVersion};
             """;
+        command.Parameters.AddWithValue("$id", vehicle.Id.ToString("D"));
+        command.Parameters.AddWithValue("$title", vehicle.Title);
+        command.Parameters.AddWithValue("$description", vehicle.Description);
+        command.Parameters.AddWithValue("$terms", vehicle.Terms);
+        command.Parameters.AddWithValue("$version", vehicle.Version);
         command.ExecuteNonQuery();
+        command.Parameters.Clear();
         InstallPublicationRevisions(command);
         transaction.Commit();
     }
@@ -141,6 +161,8 @@ internal sealed partial class FormsStore(string databasePath)
 
     public bool WriteTemplate(CatalogEntry entry, bool create)
     {
+        if (entry.Id == VehicleTemplate.Id)
+            return false;
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = create
@@ -162,15 +184,16 @@ internal sealed partial class FormsStore(string databasePath)
         return command.ExecuteNonQuery() == 1;
     }
 
-    public Guid? Create(Owner owner, Guid templateId, int version, SampleInput input)
+    public Guid? Create(Owner owner, Guid templateId, int version, PrivateInput input)
     {
         var id = Guid.NewGuid();
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO instances(id, template_id, version, owner_id, workspace_id, label, reference)
-            SELECT $id, id, version, $owner, $workspace, $label, $reference FROM templates
+            INSERT INTO instances(id, template_id, version, owner_id, workspace_id, label, reference, vehicle_input)
+            SELECT $id, id, version, $owner, $workspace, $label, $reference, $vehicleInput FROM templates
             WHERE id = $template AND active = 1 AND version = $version AND id <> $id
+                AND (id = $vehicleTemplate) = ($vehicleInput IS NOT NULL)
             """;
         BindOwner(command, owner);
         BindInput(command, input);
@@ -201,7 +224,7 @@ internal sealed partial class FormsStore(string databasePath)
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT i.id, i.template_id, i.version, t.title, i.label, i.reference
+            SELECT i.id, i.template_id, i.version, t.title, i.label, i.reference, i.vehicle_input
             FROM instances i JOIN templates t ON t.id = i.template_id
             WHERE i.owner_id = $owner AND i.workspace_id = $workspace AND i.id = $id
             """;
@@ -210,17 +233,20 @@ internal sealed partial class FormsStore(string databasePath)
         using var rows = command.ExecuteReader();
         return rows.Read()
             ? new(id, Guid.Parse(rows.GetString(1)), rows.GetInt32(2), rows.GetString(3),
-                new(rows.GetString(4), rows.GetString(5)))
+                rows.IsDBNull(6)
+                    ? new(new(rows.GetString(4), rows.GetString(5)), null)
+                    : new(null, JsonSerializer.Deserialize<VehicleInput>(rows.GetString(6))))
             : null;
     }
 
-    public bool Save(Owner owner, Guid id, SampleInput input)
+    public bool Save(Owner owner, Guid id, PrivateInput input)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE instances SET label = $label, reference = $reference
+            UPDATE instances SET label = $label, reference = $reference, vehicle_input = $vehicleInput
             WHERE id = $id AND owner_id = $owner AND workspace_id = $workspace
+                AND (template_id = $vehicleTemplate) = ($vehicleInput IS NOT NULL)
             """;
         BindOwner(command, owner);
         BindInput(command, input);
@@ -234,9 +260,12 @@ internal sealed partial class FormsStore(string databasePath)
         command.Parameters.AddWithValue("$workspace", owner.WorkspaceId.ToString("D"));
     }
 
-    private static void BindInput(SqliteCommand command, SampleInput input)
+    private static void BindInput(SqliteCommand command, PrivateInput input)
     {
-        command.Parameters.AddWithValue("$label", input.Label);
-        command.Parameters.AddWithValue("$reference", input.Reference);
+        command.Parameters.AddWithValue("$label", input.Sample?.Label ?? "");
+        command.Parameters.AddWithValue("$reference", input.Sample?.Reference ?? "");
+        command.Parameters.AddWithValue("$vehicleTemplate", VehicleTemplate.Id.ToString("D"));
+        command.Parameters.AddWithValue("$vehicleInput", input.Vehicle is { } vehicle
+            ? JsonSerializer.Serialize(vehicle) : DBNull.Value);
     }
 }

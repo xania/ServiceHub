@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -29,6 +30,98 @@ public sealed class FormsModuleTests
             directory.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public async Task VehicleDraftIsOwnerOnlyAndRendersFromSavedValues()
+    {
+        const string template = "/forms/templates/226a908c-10b8-4d07-afcd-8bb7506abf6c";
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = FormsModule.DatabasePath(directory.FullName);
+            var owner = Guid.NewGuid();
+            var member = Guid.NewGuid();
+            var admin = Guid.NewGuid();
+            var access = new TestAccess(owner, member, admin);
+            string instance;
+            await using (var app = await Start(path, access))
+            {
+                using var client = app.GetTestClient();
+                foreach (var term in new[] { "وكالة سيارة", "volmacht buitenland", "procuration véhicule" })
+                    Assert.Contains(template, await Read(client, "/forms?q=" + Uri.EscapeDataString(term), owner));
+
+                await AssertStatus(HttpStatusCode.Unauthorized, Send(client, template + "/blank", null));
+                using var blank = await Send(client, template + "/blank", owner);
+                Assert.Equal(VehiclePdf.Blank(), await blank.Content.ReadAsByteArrayAsync());
+                Assert.True(blank.Headers.CacheControl?.NoStore);
+
+                var ownerToken = await GetToken(client, template, owner);
+                var adminToken = await GetToken(client, "/forms/admin", admin);
+                var adminRoute = "/forms/admin/" + template.Split('/')[^1];
+                await AssertStatus(HttpStatusCode.Forbidden, Send(client, adminRoute, owner, ownerToken, Metadata(1, true)));
+                await AssertStatus(HttpStatusCode.Forbidden, Send(client, adminRoute, admin, adminToken, Metadata(1, true)));
+
+                await AssertStatus(HttpStatusCode.BadRequest, Send(client, template, owner, ownerToken, VehicleFields(ownerName: "")));
+                await AssertStatus(HttpStatusCode.BadRequest, Send(client, template, owner, ownerToken, VehicleFields(through: "2030-02-29")));
+                await AssertStatus(HttpStatusCode.BadRequest, Send(client, template, owner, ownerToken, VehicleFields(through: "2030-01-01")));
+                await AssertStatus(HttpStatusCode.BadRequest, Send(client, template, owner, ownerToken, VehicleFields(ownerName: "Data\u202E123")));
+                using var created = await Send(client, template, owner, ownerToken, VehicleFields());
+                Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
+                instance = created.Headers.Location!.OriginalString;
+
+                foreach (var actor in new[] { member, admin })
+                {
+                    var actorToken = await GetToken(client, template, actor);
+                    Assert.DoesNotContain(instance, await Read(client, "/forms/instances", actor));
+                    await AssertStatus(HttpStatusCode.NotFound, Send(client, instance, actor));
+                    await AssertStatus(HttpStatusCode.NotFound, Send(client, instance, actor, actorToken, VehicleFields()));
+                    await AssertStatus(HttpStatusCode.NotFound, Send(client, instance + "/pdf", actor, actorToken, []));
+                    await AssertStatus(HttpStatusCode.NotFound, Send(client, instance + "/preview", actor, actorToken, []));
+                }
+
+                await AssertStatus(HttpStatusCode.Redirect, Send(client, instance, owner, ownerToken,
+                    VehicleFields(ownerName: "مالك تجريبي Sample Owner", passport: "TEST-P-01")));
+            }
+
+            await using var restarted = await Start(path, access);
+            using var afterRestart = restarted.GetTestClient();
+            var page = await Read(afterRestart, instance, owner);
+            Assert.Contains("dir=\"rtl\"", page);
+            Assert.Contains("مالك تجريبي Sample Owner", WebUtility.HtmlDecode(page));
+            Assert.Contains("TEST-P-01", page);
+            Assert.Contains("TEST-42", page);
+            var token = await GetToken(afterRestart, instance, owner);
+            foreach (var action in new[] { "/preview", "/pdf" })
+            {
+                using var pdf = await Send(afterRestart, instance + action, owner, token, [new("ownerName", "Ignored")]);
+                Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+                Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+                Assert.True(pdf.Headers.CacheControl?.NoStore);
+                Assert.Equal(action == "/pdf" ? "attachment" : null, pdf.Content.Headers.ContentDisposition?.DispositionType);
+                using var rendered = UglyToad.PdfPig.PdfDocument.Open(await pdf.Content.ReadAsByteArrayAsync());
+                Assert.Equal(1, rendered.NumberOfPages);
+            }
+
+            Assert.Equal(path, Assert.Single(Directory.GetFiles(directory.FullName)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static KeyValuePair<string, string>[] VehicleFields(string ownerName = "مالك تجريبي",
+        string passport = "", string through = "2030-01-02") =>
+    [
+        new("version", "1"), new("ownerName", ownerName), new("ownerIdentity", "TEST-OWNER"),
+        new("ownerAddress", "عنوان تجريبي"), new("driverName", "سائق تجريبي Sample Driver"),
+        new("driverIdentity", "TEST-DRIVER"), new("passport", passport), new("driverAddress", "Synthetic Address"),
+        new("make", "Test Make"), new("model", "Test Model"), new("category", "تجريبية"), new("colour", "أزرق"),
+        new("plate", "TEST-42"), new("vin", "SYNTHETIC-VIN"), new("firstRegistration", "2020-01-01"),
+        new("registrationDocument", "TEST-DOC"), new("destinations", "وجهة تجريبية Test Destination"),
+        new("validFrom", "2030-01-02"), new("validThrough", through), new("signedAt", "مكان تجريبي"),
+        new("signedOn", "2030-01-01")
+    ];
 
     private static async Task ExerciseHost(string path)
     {
@@ -93,8 +186,11 @@ public sealed class FormsModuleTests
             Assert.DoesNotContain("Edited", await Read(client, "/forms/admin", admin));
         }
 
+        SimulatePreviousFormsSchema(path);
         await using var restarted = await Start(path, access);
         using var afterRestart = restarted.GetTestClient();
+        Assert.Contains("/forms/templates/226a908c-10b8-4d07-afcd-8bb7506abf6c",
+            await Read(afterRestart, "/forms?q=volmacht", owner));
         var html = await Read(afterRestart, instance, owner);
         Assert.Contains("Edited (sample)", html);
         Assert.Contains(template.Split('/')[^1], await Read(afterRestart, "/forms/admin", admin));
@@ -114,6 +210,59 @@ public sealed class FormsModuleTests
         using var isolatedClient = isolated.GetTestClient();
         await AssertStatus(HttpStatusCode.NotFound, Send(isolatedClient, instance, owner));
         Assert.DoesNotContain(template.Split('/')[^1], await Read(isolatedClient, "/forms/admin", admin));
+    }
+
+    [Fact]
+    public void VehicleMigrationPreservesExistingPublicationRevisionAndSourceEligibility()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = FormsModule.DatabasePath(directory.FullName);
+            FormsModule.Initialize(path);
+            FormsModule.SeedPublishableSample(path);
+            var owner = new Owner(Guid.NewGuid(), Guid.NewGuid());
+            var store = new FormsStore(path);
+            var instance = store.Create(owner, FormsPublication.SyntheticTemplateId, 1,
+                new(new("Synthetic sample", "TEST-01"), null))!.Value;
+            var before = store.FindPublication(owner, instance)!.Value;
+
+            // Emulate a pre-vehicle v52001 database already used by Forms offers.
+            SimulatePreviousFormsSchema(path);
+            FormsModule.Initialize(path);
+            var after = store.FindPublication(owner, instance)!.Value;
+            Assert.Equal(before.PublicationId, after.PublicationId);
+            Assert.Equal(before.Revision, after.Revision);
+            Assert.True(store.CanOffer(FormsPublication.SyntheticTemplateId, 1));
+            Assert.False(store.CanOffer(VehicleTemplate.Id, VehicleTemplate.Version));
+            Assert.False(store.Catalog(true, VehicleTemplate.Id).Single().AssignmentEligible);
+
+            // The source-revision trigger must continue to invalidate edited offers.
+            Assert.True(store.Save(owner, instance, new(new("Edited synthetic sample", "TEST-02"), null)));
+            var edited = store.FindPublication(owner, instance)!.Value;
+            Assert.Equal(before.PublicationId, edited.PublicationId);
+            Assert.NotEqual(before.Revision, edited.Revision);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void SimulatePreviousFormsSchema(string path)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM templates WHERE id = '226a908c-10b8-4d07-afcd-8bb7506abf6c';
+            ALTER TABLE instances DROP COLUMN vehicle_input;
+            PRAGMA user_version = 52001;
+            """;
+        command.ExecuteNonQuery();
     }
 
     private static async Task<WebApplication> Start(string path, TestAccess access)

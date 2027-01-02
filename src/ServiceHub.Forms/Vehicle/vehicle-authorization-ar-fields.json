@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "templateAsset": "vehicle-authorization-ar-blank.pdf",
+  "templatePdfSha256": "9924657ff890995e3b13dd96f0e2583dceab32ec312275744eb5c852a542bb34",
+  "coordinateSystem": {
+    "unit": "point",
+    "origin": "top-left",
+    "pageIndexBase": 1,
+    "pageWidth": 594.96,
+    "pageHeight": 841.92
+  },
+  "defaults": {
+    "fontSizePt": 12,
+    "minFontSizePt": 8,
+    "textDirection": "auto",
+    "horizontalAlignment": "right",
+    "verticalAlignment": "center",
+    "overflow": "fit-or-validation-error",
+    "border": "none",
+    "blankValue": "leave-empty"
+  },
+  "fields": [
+    {
+      "name": "owner.fullName",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 148.98,
+        "width": 430.89,
+        "height": 14.95
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "owner.nationalId",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 170.03,
+        "width": 361.11,
+        "height": 15.51
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "owner.address",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 191.08,
+        "width": 422.03,
+        "height": 16.06
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "driver.fullName",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 273.6,
+        "width": 430.89,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "driver.nationalId",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 294.65,
+        "width": 144,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "driver.passportNumber",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 294.65,
+        "width": 158.95,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "driver.address",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 315.69,
+        "width": 422.03,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.makeModel",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 446.95,
+        "width": 373.85,
+        "height": 17.17
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.category",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 468,
+        "width": 195.51,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.color",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 468,
+        "width": 203.82,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.registrationPlate",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 489.05,
+        "width": 353.91,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.vin",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 510.09,
+        "width": 362.22,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "vehicle.firstRegistrationDate",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 531.14,
+        "width": 146.22,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true,
+      "valueFormat": "date"
+    },
+    {
+      "name": "vehicle.registrationDocumentNumber",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 531.14,
+        "width": 149.54,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "authorization.destinations",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 590.4,
+        "width": 386.58,
+        "height": 17.17
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "authorization.validFrom",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 612,
+        "width": 154.52,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true,
+      "valueFormat": "date"
+    },
+    {
+      "name": "authorization.validUntil",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 612,
+        "width": 189.97,
+        "height": 16.62
+      },
+      "inputMode": "text",
+      "renderValue": true,
+      "valueFormat": "date"
+    },
+    {
+      "name": "authorization.signingPlace",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 693.97,
+        "width": 195.51,
+        "height": 17.17
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "authorization.signingDate",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 693.97,
+        "width": 198.28,
+        "height": 17.17
+      },
+      "inputMode": "text",
+      "renderValue": true,
+      "valueFormat": "date"
+    },
+    {
+      "name": "owner.signaturePrintedName",
+      "page": 1,
+      "rect": {
+        "x": 305.72,
+        "y": 742.15,
+        "width": 195.51,
+        "height": 18.28
+      },
+      "inputMode": "text",
+      "renderValue": true
+    },
+    {
+      "name": "signature.manual",
+      "page": 1,
+      "rect": {
+        "x": 50.95,
+        "y": 736.06,
+        "width": 196.06,
+        "height": 31.02
+      },
+      "inputMode": "manual-signature-reserved",
+      "renderValue": false
+    }
+  ]
+}
