@@ -1,0 +1,22 @@
+{
+  "owner.fullName": "\u0627\u0644\u0639\u0631\u0628\u064a\u0629",
+  "owner.nationalId": "SYNTHETIC-A1",
+  "owner.address": "Synthetic address",
+  "driver.fullName": "\u0633\u0627\u0626\u0642 TEST-42",
+  "driver.nationalId": "TEST-B2",
+  "driver.passportNumber": "",
+  "driver.address": "Synthetic road",
+  "vehicle.makeModel": "Test make model",
+  "vehicle.category": "Test type",
+  "vehicle.color": "\u0623\u0632\u0631\u0642",
+  "vehicle.registrationPlate": "TEST-42",
+  "vehicle.vin": "SYNTHETIC-VIN",
+  "vehicle.firstRegistrationDate": "2020-01-01",
+  "vehicle.registrationDocumentNumber": "TEST-DOC",
+  "authorization.destinations": "Synthetic destinations",
+  "authorization.validFrom": "2030-01-01",
+  "authorization.validUntil": "2030-01-02",
+  "authorization.signingPlace": "\u0627\u0644\u0631\u0628\u0627\u0637",
+  "authorization.signingDate": "2030-01-01",
+  "owner.signaturePrintedName": "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"
+}
