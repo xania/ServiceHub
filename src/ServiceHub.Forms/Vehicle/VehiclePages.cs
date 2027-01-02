@@ -23,7 +23,7 @@ internal static class VehiclePages
             <p>{Draft}</p>
             <form method="post" action="{action}">
                 {token}<input type="hidden" name="version" value="{VehicleTemplate.Version}">
-                {Sections(input, edit: true)}
+                {Sections(input)}
                 <button>حفظ النموذج الخاص</button>
             </form>
             {output}
@@ -36,41 +36,21 @@ internal static class VehiclePages
             """);
     }
 
-    public static string Document(VehicleInput? input, string fontBase64) => Markup($"""
-        <h1>{E(VehicleTemplate.Title)}</h1>
-        <p class="draft">{Draft}</p>
-        {Sections(input, edit: false)}
-        <p>اسم المالك وتوقيعه: <span class="signature"></span></p>
-        """, $$"""
-        @font-face { font-family: FormArabic; src: url(data:font/ttf;base64,{{fontBase64}}) format('truetype'); }
-        @page { size: A4; margin: 14mm 17mm; }
-        body { margin: 0; font: 12pt/1.35 FormArabic, Arial, sans-serif; color: #182333; }
-        h1 { text-align: center; font-size: 20pt; margin: 0 0 4pt; }
-        h2 { font-size: 14pt; padding: 2pt 0; margin: 8pt 0 2pt; border-bottom: 1px solid #778297; }
-        p { margin: 3pt 0; }
-        .draft { text-align: center; margin-bottom: 10pt; }
-        dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 2pt 14pt; }
-        dl > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5pt; break-inside: avoid; }
-        dl > .wide { grid-column: 1 / -1; }
-        dd { margin: 0; border-bottom: 1px dotted #778297; overflow-wrap: anywhere; min-height: 16pt; }
-        .signature { display: inline-block; width: 45%; border-bottom: 1px solid #778297; }
-        """, print: true);
-
     private const string Draft = "مسودة خاصة يعدّها المستخدم بصياغة أولية.";
 
-    private static string Sections(VehicleInput? input, bool edit) =>
-        Section("الموكّل (مالك السيارة)", edit,
+    private static string Sections(VehicleInput? input) =>
+        Section("الموكّل (مالك السيارة)",
             new("ownerName", "الاسم الكامل", input?.OwnerName),
             new("ownerIdentity", "رقم الهوية الوطنية", input?.OwnerIdentity),
             new("ownerAddress", "العنوان", input?.OwnerAddress, Wide: true)) +
-        Section("الموكّل له (السائق)", edit,
+        Section("الموكّل له (السائق)",
             new("driverName", "الاسم الكامل", input?.DriverName),
             new("driverIdentity", "رقم الهوية الوطنية", input?.DriverIdentity),
             new("passport", "رقم جواز السفر (اختياري)", input?.Passport, Optional: true),
             new("driverAddress", "العنوان", input?.DriverAddress, Wide: true)) +
         "<h2>الغرض من الوكالة</h2><p>يأذن مالك السيارة للسائق بقيادتها والسفر بها خارج المغرب والعودة بها، " +
         "والقيام بالإجراءات المرتبطة بالحدود والجمارك والتأمين عند الاقتضاء.</p>" +
-        Section("مواصفات السيارة", edit,
+        Section("مواصفات السيارة",
             new("make", "الماركة", input?.Make),
             new("model", "الطراز", input?.Model),
             new("category", "الفئة", input?.Category),
@@ -79,19 +59,17 @@ internal static class VehiclePages
             new("vin", "رقم الهيكل", input?.Vin),
             new("firstRegistration", "تاريخ أول تسجيل", Date(input?.FirstRegistration), IsDate: true),
             new("registrationDocument", "معرّف وثيقة التسجيل", input?.RegistrationDocument)) +
-        Section("الوجهات والمدة", edit,
+        Section("الوجهات والمدة",
             new("destinations", "البلدان أو الوجهات المسموح بها", input?.Destinations, Wide: true),
             new("validFrom", "بداية الصلاحية (شاملة)", Date(input?.ValidFrom), IsDate: true),
             new("validThrough", "نهاية الصلاحية (شاملة)", Date(input?.ValidThrough), IsDate: true)) +
         "<p>تقتصر الوكالة على الغرض والوجهات والمدة المحددة أعلاه، ولا تشمل نقل ملكية السيارة.</p>" +
-        Section("التوقيع", edit,
+        Section("التوقيع",
             new("signedAt", "مكان التوقيع", input?.SignedAt),
             new("signedOn", "تاريخ التوقيع", Date(input?.SignedOn), IsDate: true));
 
-    private static string Section(string title, bool edit, params Field[] fields) => edit
-        ? $"<fieldset><legend>{E(title)}</legend>{string.Concat(fields.Select(EditField))}</fieldset>"
-        : $"<h2>{E(title)}</h2><dl>{string.Concat(fields.Select(PrintField))}</dl>";
-
+    private static string Section(string title, params Field[] fields) =>
+        $"<fieldset><legend>{E(title)}</legend>{string.Concat(fields.Select(EditField))}</fieldset>";
     private static string EditField(Field field)
     {
         var attributes = field.IsDate ? "type=\"date\" dir=\"ltr\""
@@ -101,9 +79,6 @@ internal static class VehiclePages
             """;
     }
 
-    private static string PrintField(Field field) =>
-        $"""<div class="{(field.Wide ? "wide" : "")}"><dt>{E(field.Label)}</dt><dd><bdi dir="{(field.IsDate ? "ltr" : "auto")}">{E(field.Value)}</bdi></dd></div>""";
-
     private static string? Date(DateOnly? date) =>
         date?.ToString(VehicleInput.DateFormat, CultureInfo.InvariantCulture);
 
@@ -111,11 +86,10 @@ internal static class VehiclePages
 
     private static IResult Html(string body, string css) => Results.Content(Markup(body, css), "text/html; charset=utf-8");
 
-    private static string Markup(string body, string css, bool print = false) => $"""
+    private static string Markup(string body, string css) => $"""
         <!doctype html>
         <html lang="ar" dir="rtl">
         <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        {(print ? """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:">""" : "")}
         <title>{E(VehicleTemplate.Title)}</title><style>{css}</style></head>
         <body><main>{body}</main></body></html>
         """;

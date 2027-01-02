@@ -1,0 +1,3 @@
+src/ServiceHub.Forms/Vehicle/vehicle-authorization-ar-fields.json -text
+src/ServiceHub.Forms/Vehicle/*.pdf -text
+src/ServiceHub.Forms/Vehicle/*.ttf -text

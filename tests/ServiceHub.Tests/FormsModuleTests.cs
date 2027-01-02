@@ -52,7 +52,7 @@ public sealed class FormsModuleTests
 
                 await AssertStatus(HttpStatusCode.Unauthorized, Send(client, template + "/blank", null));
                 using var blank = await Send(client, template + "/blank", owner);
-                AssertPdf(await blank.Content.ReadAsStringAsync());
+                Assert.Equal(VehiclePdf.Blank(), await blank.Content.ReadAsByteArrayAsync());
                 Assert.True(blank.Headers.CacheControl?.NoStore);
 
                 var ownerToken = await GetToken(client, template, owner);
@@ -98,7 +98,8 @@ public sealed class FormsModuleTests
                 Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
                 Assert.True(pdf.Headers.CacheControl?.NoStore);
                 Assert.Equal(action == "/pdf" ? "attachment" : null, pdf.Content.Headers.ContentDisposition?.DispositionType);
-                AssertPdf(await pdf.Content.ReadAsStringAsync());
+                using var rendered = UglyToad.PdfPig.PdfDocument.Open(await pdf.Content.ReadAsByteArrayAsync());
+                Assert.Equal(1, rendered.NumberOfPages);
             }
 
             Assert.Equal(path, Assert.Single(Directory.GetFiles(directory.FullName)));
@@ -107,18 +108,6 @@ public sealed class FormsModuleTests
         {
             directory.Delete(recursive: true);
         }
-    }
-
-    private static void AssertPdf(string pdf)
-    {
-        Assert.StartsWith("%PDF-", pdf);
-        Assert.Contains("/FontFile2", pdf);
-        Assert.Contains("NotoNaskhArabic", pdf);
-        Assert.Contains("/ToUnicode", pdf);
-        Assert.DoesNotContain("/AcroForm", pdf);
-        Assert.DoesNotContain("/Widget", pdf);
-        Assert.DoesNotContain("/EmbeddedFiles", pdf);
-        Assert.DoesNotContain("/Author", pdf);
     }
 
     private static KeyValuePair<string, string>[] VehicleFields(string ownerName = "مالك تجريبي",

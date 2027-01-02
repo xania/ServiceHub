@@ -61,7 +61,7 @@ internal static class FormsEndpoints
             return Results.Forbid();
         var entry = FindPublished(store, id);
         return entry is null ? Results.NotFound()
-            : Results.File(id == VehicleTemplate.Id ? VehicleTemplate.Asset("BlankV1.pdf") :
+            : Results.File(id == VehicleTemplate.Id ? new MemoryStream(VehiclePdf.Blank(), writable: false) :
                 SampleDefinition.Blank(entry.Version), "application/pdf", "blank-form.pdf");
     }
 
@@ -105,7 +105,7 @@ internal static class FormsEndpoints
             ? Results.Redirect($"/forms/instances/{id:D}") : Results.NotFound();
     }
 
-    private static async Task<IResult> Render(HttpContext http, IFormsAccess access, FormsStore store, Guid id, bool preview)
+    private static IResult Render(HttpContext http, IFormsAccess access, FormsStore store, Guid id, bool preview)
     {
         if (PersonalOwner(http, access) is not { } owner)
             return Results.Forbid();
@@ -114,18 +114,14 @@ internal static class FormsEndpoints
             return Results.NotFound();
         if (instance.TemplateId == VehicleTemplate.Id && instance.Input.Vehicle is { } vehicle)
         {
-            using var font = VehicleTemplate.Asset("NotoNaskhArabic-Regular.ttf");
-            using var buffer = new MemoryStream();
-            await font.CopyToAsync(buffer, http.RequestAborted);
-            var html = VehiclePages.Document(vehicle, Convert.ToBase64String(buffer.ToArray()));
             try
             {
-                var bytes = await VehiclePdf.Render(html);
+                var bytes = VehiclePdf.Render(vehicle, instance.Version, http.RequestAborted);
                 return Results.File(bytes, "application/pdf", preview ? null : "vehicle-authorization-v1.pdf");
             }
-            catch (Microsoft.Playwright.PlaywrightException)
+            catch (TemplateValueException)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return Results.BadRequest("One or more saved values do not fit the template.");
             }
         }
 

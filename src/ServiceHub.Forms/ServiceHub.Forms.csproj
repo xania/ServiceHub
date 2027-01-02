@@ -9,7 +9,10 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.12" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
-    <PackageReference Include="Microsoft.Playwright" Version="1.59.0" />
-    <EmbeddedResource Include="Sample/*.pdf;Vehicle/*.pdf;Vehicle/*.ttf;Vehicle/OFL.txt" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="Topten.RichTextKit" Version="0.7.178" />
+    <EmbeddedResource Include="Sample/*.pdf;Vehicle/*.pdf;Vehicle/*.json;Vehicle/*.ttf;Vehicle/*OFL.txt" />
+    <InternalsVisibleTo Include="ServiceHub.Tests" />
   </ItemGroup>
 </Project>

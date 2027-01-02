@@ -18,8 +18,6 @@ jobs:
         run: ./tests/verify-policy.ps1
       - name: Release build, integration tests and HTTP smoke tests
         shell: pwsh
-        env:
-          Forms__ChromiumChannel: chrome
         run: ./verify.ps1
       - name: Build a disposable demo generation through the release CLI
         shell: pwsh
