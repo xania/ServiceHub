@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace ServiceHub.Forms;
 
-internal sealed class FormsStore(string databasePath)
+internal sealed partial class FormsStore(string databasePath)
 {
     public const long SchemaVersion = 52001;
 
@@ -32,7 +32,11 @@ internal sealed class FormsStore(string databasePath)
         command.CommandText = "PRAGMA user_version";
         var version = command.ExecuteScalar();
         if (Equals(version, SchemaVersion))
+        {
+            InstallPublicationRevisions(command);
+            transaction.Commit();
             return;
+        }
         command.CommandText = "SELECT count(*) FROM sqlite_schema";
         if (!Equals(version, 0L) || !Equals(command.ExecuteScalar(), 0L))
             throw new InvalidOperationException("Expected a dedicated Forms database.");
@@ -60,7 +64,42 @@ internal sealed class FormsStore(string databasePath)
             PRAGMA user_version = {SchemaVersion};
             """;
         command.ExecuteNonQuery();
+        InstallPublicationRevisions(command);
         transaction.Commit();
+    }
+
+    private static void InstallPublicationRevisions(SqliteCommand command)
+    {
+        command.CommandText = $"""
+            CREATE TABLE IF NOT EXISTS publication_revisions (
+                instance_id TEXT PRIMARY KEY REFERENCES instances(id) ON DELETE CASCADE,
+                publication_id TEXT NOT NULL UNIQUE,
+                revision TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO publication_revisions
+            SELECT id, lower(hex(randomblob(16))), lower(hex(randomblob(16))) FROM instances
+            WHERE template_id = '{FormsPublication.SyntheticTemplateId:D}';
+            CREATE TRIGGER IF NOT EXISTS initial_form_revision AFTER INSERT ON instances
+            WHEN NEW.template_id = '{FormsPublication.SyntheticTemplateId:D}'
+            BEGIN
+                INSERT INTO publication_revisions VALUES
+                    (NEW.id, lower(hex(randomblob(16))), lower(hex(randomblob(16))));
+            END;
+            CREATE TRIGGER IF NOT EXISTS revise_form AFTER UPDATE OF label, reference ON instances
+            WHEN NEW.template_id = '{FormsPublication.SyntheticTemplateId:D}'
+                AND (OLD.label <> NEW.label OR OLD.reference <> NEW.reference)
+            BEGIN
+                UPDATE publication_revisions SET revision = lower(hex(randomblob(16))) WHERE instance_id = NEW.id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS revise_template AFTER UPDATE OF active, version, assignment_eligible ON templates
+            WHEN NEW.id = '{FormsPublication.SyntheticTemplateId:D}'
+                AND (OLD.active <> NEW.active OR OLD.version <> NEW.version OR OLD.assignment_eligible <> NEW.assignment_eligible)
+            BEGIN
+                UPDATE publication_revisions SET revision = lower(hex(randomblob(16)))
+                WHERE instance_id IN (SELECT id FROM instances WHERE template_id = NEW.id);
+            END;
+            """;
+        command.ExecuteNonQuery();
     }
 
     private SqliteConnection Open(SqliteOpenMode mode = SqliteOpenMode.ReadWrite)

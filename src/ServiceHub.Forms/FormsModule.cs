@@ -34,13 +34,20 @@ public static class FormsModule
             fixture.Terms, true, fixture.Version, false), create: true);
     }
 
+    public static void SeedPublishableSample(string databasePath) =>
+        new FormsStore(databasePath).WriteTemplate(new(FormsPublication.SyntheticTemplateId,
+            FormsPublication.SyntheticTemplateName, "Fictional data for testing publication.", "", true, 1, true),
+            create: true);
+
     public static IServiceCollection AddForms(this IServiceCollection services, string databasePath)
     {
         services.AddAntiforgery();
-        return services.AddSingleton(new FormsStore(databasePath));
+        return services.AddSingleton(new FormsStore(databasePath))
+            .AddScoped(provider => new FormsPublication(provider.GetRequiredService<FormsStore>(),
+                provider.GetRequiredService<IFormsAccess>()));
     }
 
-    public static void MapForms(this IEndpointRouteBuilder routes)
+    public static void MapForms(this IEndpointRouteBuilder routes, bool offerEnabled = false)
     {
         var group = routes.MapGroup("/forms").RequireAuthorization();
         group.AddEndpointFilter(async (context, next) =>
@@ -59,7 +66,7 @@ public static class FormsModule
 
             return await next(context);
         });
-        FormsEndpoints.Map(group);
+        FormsEndpoints.Map(group, offerEnabled);
     }
 }
 

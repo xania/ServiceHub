@@ -49,23 +49,26 @@ internal sealed partial class AssignmentStore
     internal sealed class PublicationTransaction(SqliteConnection connection, SqliteTransaction transaction)
         : IDisposable
     {
-        public bool EnsureSourceDraft(Guid id, Guid workspace, Guid owner, CreateAssignmentDraft draft)
+        public bool EnsureSourceDraft(Guid id, Guid workspace, Guid owner, CreateAssignmentDraft draft, bool exactSummary)
         {
             using var command = Command(connection, """
                 INSERT INTO assignments (id, workspace_id, owner_id, type_id, title, description, source_ref, attachment_ref)
                 VALUES ($id, $workspace, $owner, $type, $title, $description, $source, $attachment)
                 ON CONFLICT DO NOTHING;
                 SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
-                    AND type_id = $type AND source_ref IS $source AND attachment_ref IS $attachment;
+                    AND type_id = $type AND source_ref IS $source AND attachment_ref IS $attachment AND ($exact = 0 OR (title = $title AND description = $description));
                 """, ("$id", id), ("$workspace", workspace), ("$owner", owner), ("$type", draft.AssignmentTypeId),
                 ("$title", draft.Title), ("$description", draft.Description), ("$source", draft.SourceReference),
-                ("$attachment", draft.AttachmentReference));
+                ("$attachment", draft.AttachmentReference), ("$exact", exactSummary ? 1 : 0));
             command.Transaction = transaction;
             return command.ExecuteScalar() is not null;
         }
 
         public AssignmentResult Publish(Guid workspace, Guid owner, Guid id, DiscoverySummary summary) =>
             AssignmentStore.Publish(transaction, workspace, owner, id, summary);
+
+        public AssignmentSourceContext? Source(Guid workspace, Guid type, Guid assignment) =>
+            AssignmentStore.Source(connection, transaction, workspace, type, assignment);
 
         public IReadOnlyList<Guid> Subscribers(Guid type) =>
             ReadIds(connection, "SELECT provider_id FROM subscriptions WHERE type_id = $type",
@@ -110,6 +113,25 @@ internal sealed partial class AssignmentStore
         using var connection = Open();
         return ReadIds(connection, "SELECT type_id FROM subscriptions WHERE provider_id = $provider",
             [("$provider", provider)]);
+    }
+
+    public AssignmentSourceContext? Source(Guid workspace, Guid type, Guid assignment)
+    {
+        using var connection = Open();
+        return Source(connection, null, workspace, type, assignment);
+    }
+
+    private static AssignmentSourceContext? Source(SqliteConnection connection, SqliteTransaction? transaction,
+        Guid workspace, Guid type, Guid assignment)
+    {
+        using var command = Command(connection, """
+            SELECT owner_id, attachment_ref FROM assignments
+            WHERE id = $id AND workspace_id = $workspace AND type_id = $type AND state = 1
+            """, ("$id", assignment), ("$workspace", workspace), ("$type", type));
+        command.Transaction = transaction;
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(assignment, type, workspace, ReadId(reader, 0),
+            reader.IsDBNull(1) ? null : reader.GetString(1)) : null;
     }
 
     public Guid? OpenType(Guid workspace, Guid assignment, Guid? owner = null)
@@ -210,6 +232,18 @@ internal sealed partial class AssignmentStore
         return reader.Read() && !reader.IsDBNull(2)
             ? new(assignment, ReadId(reader, 0), workspace, ReadId(reader, 1), provider, resource, reader.GetString(2))
             : null;
+    }
+
+    public bool RevokeResources(Guid workspace, Guid assignment, Guid owner)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE awards SET share_source = 0, share_attachment = 0
+            WHERE assignment_id = $id AND EXISTS (
+                SELECT 1 FROM assignments WHERE id = $id AND workspace_id = $workspace AND owner_id = $owner
+            )
+            """, ("$id", assignment), ("$workspace", workspace), ("$owner", owner));
+        return command.ExecuteNonQuery() == 1;
     }
 
     public (Guid Type, Guid Provider, string? Contact)? Handoff(Guid workspace, Guid assignment, Guid user)

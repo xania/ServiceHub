@@ -1,6 +1,9 @@
 namespace ServiceHub.Assignments;
 
-public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName, bool RequiresSourceWorkflow = false);
+public sealed record AssignmentType(Guid AssignmentTypeId, string DisplayName, bool RequiresSourceWorkflow = false)
+{
+    public bool AllowsDirectResourceDelivery { get; init; }
+}
 
 public sealed record CreateAssignmentDraft(Guid AssignmentTypeId, string Title, string Description,
     string? SourceReference = null, string? AttachmentReference = null);
@@ -53,6 +56,9 @@ public interface IAssignmentWorkspaceAccess
     bool CanAccess(Guid userId, Guid workspaceId);
 }
 
+public sealed record AssignmentSourceContext(Guid AssignmentId, Guid AssignmentTypeId, Guid WorkspaceId,
+    Guid OwnerId, string? AttachmentReference);
+
 public interface IAssignmentProviderEligibility
 {
     bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId);
@@ -61,6 +67,13 @@ public interface IAssignmentProviderEligibility
     // decision for an individual trusted assignment without changing other hosts.
     bool IsEligible(Guid userId, Guid workspaceId, Guid assignmentTypeId, Guid assignmentId) =>
         IsEligible(userId, workspaceId, assignmentTypeId);
+
+    // Trusted source context comes only from the exact persisted assignment.
+    bool IsEligible(Guid userId, AssignmentSourceContext source) =>
+        IsEligible(userId, source.WorkspaceId, source.AssignmentTypeId, source.AssignmentId);
+
+    // Direct source delivery mutations require a source-held validation lifetime.
+    IDisposable? BeginEligibility(Guid userId, AssignmentSourceContext source) => null;
 }
 
 // Intended for a host adapter after Assignments has authorized a specific resource request.

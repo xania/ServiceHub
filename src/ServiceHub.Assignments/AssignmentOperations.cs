@@ -19,6 +19,8 @@ public sealed class AssignmentTypes
     public IEnumerable<AssignmentType> All => types.Values;
     internal bool Contains(Guid id) => types.ContainsKey(id);
     internal bool RequiresSourceWorkflow(Guid id) => types.TryGetValue(id, out var type) && type.RequiresSourceWorkflow;
+    internal bool UsesSourceDelivery(Guid id) => types.TryGetValue(id, out var type) &&
+        type.RequiresSourceWorkflow && !type.AllowsDirectResourceDelivery;
 }
 
 public sealed partial class AssignmentOperations
@@ -61,7 +63,7 @@ public sealed partial class AssignmentOperations
             return new(AssignmentOutcome.Invalid);
 
         using var publication = store.BeginPublication();
-        if (!publication.EnsureSourceDraft(id, workspaceId, owner, draft))
+        if (!publication.EnsureSourceDraft(id, workspaceId, owner, draft, !types.UsesSourceDelivery(draft.AssignmentTypeId)))
             return new(AssignmentOutcome.Conflict);
         var result = Publish(publication, workspaceId, owner, id, summary);
         publication.Commit();
@@ -95,8 +97,10 @@ public sealed partial class AssignmentOperations
         var result = publication.Publish(workspaceId, owner, assignmentId, summary);
         if (result.Published is { } published)
         {
+            var source = RequiresDirectSource(published.AssignmentTypeId)
+                ? publication.Source(workspaceId, published.AssignmentTypeId, assignmentId) : null;
             var recipients = publication.Subscribers(published.AssignmentTypeId)
-                .Where(provider => provider != owner && Eligible(provider, workspaceId, published.AssignmentTypeId, assignmentId))
+                .Where(provider => provider != owner && Eligible(provider, workspaceId, published.AssignmentTypeId, assignmentId, source))
                 .ToArray();
             publication.AddNotices(assignmentId, recipients);
         }

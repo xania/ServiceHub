@@ -134,7 +134,7 @@ $dll = Join-Path $web.DirectoryName ("bin/Release/net10.0/" + $web.BaseName + ".
 # overrides that could direct this smoke outside its isolated content root.
 foreach ($key in [Environment]::GetEnvironmentVariables().Keys) {
     $normalized = ([string]$key).Replace('__', ':')
-    if ($normalized -imatch '(?:^|_)(Storage:WorkspaceRoot|Marketplace:Directory|Forms:Directory)$') {
+    if ($normalized -imatch '(?:^|_)(Storage:WorkspaceRoot|Marketplace:Directory|Forms:Directory|Assignments:Directory)$') {
         throw 'Unexpected inherited smoke storage override.'
     }
 }

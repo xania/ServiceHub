@@ -43,6 +43,8 @@ internal static partial class AssignmentPages
             }
             if (assignment.State == AssignmentState.Published)
                 html.Append($"""<form method="post" action="{action}/withdraw">{token}<button>Withdraw</button></form>""");
+            if (assignment.State == AssignmentState.Awarded && !types.UsesSourceDelivery(assignment.AssignmentTypeId) && (assignment.HasSource || assignment.HasAttachment))
+                html.Append($"""<form method="post" action="{action}/revoke-resources">{token}<button>Revoke resource access</button></form>""");
             html.Append("</article>");
         }
 
@@ -107,6 +109,11 @@ internal static partial class AssignmentPages
 
         return FormResponse(context, workspaceId, operations.Withdraw(workspaceId, assignmentId));
     }
+
+    public static async Task<IResult> RevokeResources(Guid workspaceId, Guid assignmentId, AssignmentOperations operations,
+        HttpContext context, IAntiforgery antiforgery) =>
+        await ValidForm(context, antiforgery) is null ? Results.BadRequest()
+            : FormResponse(context, workspaceId, operations.RevokeResources(workspaceId, assignmentId));
 
     private static async Task<IFormCollection?> ValidForm(HttpContext context, IAntiforgery antiforgery)
     {

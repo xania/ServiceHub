@@ -81,7 +81,8 @@ public sealed partial class SignInTests : IDisposable
     }
 
     private async Task<WebApplication> Start(string? externalStorageDirectory = null, bool invitations = false,
-        DemoRoot? demo = null, TimeProvider? clock = null, IPlanningEntitlement? planning = null)
+        DemoRoot? demo = null, TimeProvider? clock = null, IPlanningEntitlement? planning = null,
+        Guid[]? assignmentProviders = null, Guid? formsAdministrator = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -109,6 +110,13 @@ public sealed partial class SignInTests : IDisposable
             builder.Configuration["Invitations:Origin"] = "https://localhost";
             builder.Services.AddTransient<IInvitationEmailTransport, PreviewInvitationEmailTransport>();
         }
+        if (assignmentProviders is not null)
+        {
+            builder.Configuration["Assignments:Directory"] = "local.db.translation/assignments";
+            builder.Configuration["Assignments:ProviderIds"] = string.Join(",", assignmentProviders);
+        }
+        if (formsAdministrator is { } administrator)
+            builder.Configuration["Forms:CatalogAdministrators"] = administrator.ToString("D");
         builder.WebHost.UseTestServer();
         if (planning is not null)
         {
@@ -191,7 +199,7 @@ public sealed partial class SignInTests : IDisposable
 
             Assert.Equal("www.googleapis.com", request.RequestUri!.Host);
             var subject = request.Headers.Authorization!.Parameter;
-            Assert.Contains(subject, new[] { "alice", "bob" });
+            Assert.Contains(subject, new[] { "alice", "bob", "winner", "other", "owner", "ordinary" });
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new

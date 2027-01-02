@@ -23,12 +23,12 @@ internal static partial class AssignmentPages
         html.Append("<h2>Interested providers</h2>");
         foreach (var assignment in owned.Where(assignment => assignment.State == AssignmentState.Published))
             RenderAward(html, path, token, assignment, operations.ListInterested(workspace, assignment.AssignmentId) ?? [],
-                types.RequiresSourceWorkflow(assignment.AssignmentTypeId));
+                types.UsesSourceDelivery(assignment.AssignmentTypeId));
 
         html.Append("<h2>Inbox</h2><ul>");
         foreach (var notice in operations.Inbox(workspace) ?? [])
             RenderNotice(html, path, workspace, operations, notice,
-                types.RequiresSourceWorkflow(notice.AssignmentTypeId));
+                types.UsesSourceDelivery(notice.AssignmentTypeId));
         html.Append("</ul>");
     }
 

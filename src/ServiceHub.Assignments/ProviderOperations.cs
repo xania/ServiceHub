@@ -35,6 +35,9 @@ public sealed partial class AssignmentOperations
         if (store.OpenType(workspace, assignment) is not Guid type || !Eligible(user, workspace, type, assignment))
             return new(AssignmentOutcome.NotFound);
 
+        using var sourceLease = BeginDirectEligibility(user, workspace, type, assignment);
+        if (RequiresDirectSource(type) && sourceLease is null)
+            return new(AssignmentOutcome.NotFound);
         return Mutation(store.AddInterest(workspace, assignment, user, interest.SharedContact), assignment);
     }
 
@@ -55,11 +58,14 @@ public sealed partial class AssignmentOperations
             return new(AssignmentOutcome.Invalid);
         if (store.OpenType(workspace, assignment, owner) is not Guid type)
             return new(AssignmentOutcome.NotFound);
-        if (types.RequiresSourceWorkflow(type) && !award.ShareAttachment)
+        if (types.UsesSourceDelivery(type) && !award.ShareAttachment)
             return new(AssignmentOutcome.Invalid);
         if (!Eligible(award.ProviderId, workspace, type, assignment))
             return new(AssignmentOutcome.Conflict);
 
+        using var sourceLease = BeginDirectEligibility(award.ProviderId, workspace, type, assignment);
+        if (RequiresDirectSource(type) && sourceLease is null)
+            return new(AssignmentOutcome.Conflict);
         return Mutation(store.Award(workspace, assignment, owner, award), assignment);
     }
 
@@ -73,6 +79,12 @@ public sealed partial class AssignmentOperations
         return grant is not null && Eligible(user, workspace, grant.AssignmentTypeId, grant.AssignmentId) ? grant : null;
     }
 
+    public AssignmentResult RevokeResources(Guid workspace, Guid assignment) =>
+        AuthorizedUser(workspace) is Guid owner &&
+        store.ListOwned(workspace, owner).SingleOrDefault(item => item.AssignmentId == assignment) is { } owned &&
+        !types.UsesSourceDelivery(owned.AssignmentTypeId) && store.RevokeResources(workspace, assignment, owner)
+            ? new(AssignmentOutcome.Success, assignment) : new(AssignmentOutcome.NotFound);
+
     public AssignmentHandoff? Handoff(Guid workspace, Guid assignment)
     {
         if (AuthorizedUser(workspace) is not Guid user || store.Handoff(workspace, assignment, user) is not { } handoff ||
@@ -82,8 +94,18 @@ public sealed partial class AssignmentOperations
         return new(handoff.Contact);
     }
 
-    private bool Eligible(Guid user, Guid workspace, Guid type, Guid assignment) =>
-        types.Contains(type) && workspaces.CanAccess(user, workspace) && providers.IsEligible(user, workspace, type, assignment);
+    private bool RequiresDirectSource(Guid type) =>
+        types.RequiresSourceWorkflow(type) && !types.UsesSourceDelivery(type);
+
+    private bool Eligible(Guid user, Guid workspace, Guid type, Guid assignment, AssignmentSourceContext? source = null) =>
+        types.Contains(type) && workspaces.CanAccess(user, workspace) &&
+        (RequiresDirectSource(type)
+            ? (source ?? store.Source(workspace, type, assignment)) is { } current && providers.IsEligible(user, current)
+            : providers.IsEligible(user, workspace, type, assignment));
+
+    private IDisposable? BeginDirectEligibility(Guid user, Guid workspace, Guid type, Guid assignment) =>
+        RequiresDirectSource(type) && workspaces.CanAccess(user, workspace) &&
+        store.Source(workspace, type, assignment) is { } source ? providers.BeginEligibility(user, source) : null;
 
     private static bool ValidContact(string? contact) => contact is null || ValidText(contact, 254);
 

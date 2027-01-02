@@ -86,8 +86,13 @@ public static class ServiceHubApplication
             SqliteStoragePaths.OverlapsDirectory(workspaceRoot, formsPath) ||
             SqliteStoragePaths.OverlapsDirectory(marketplaceDirectory, formsPath))
             throw new InvalidOperationException("Forms requires separate, private storage.");
+        var assignmentDirectory = generation is null ? ordinary.Assignments : null;
+        if (ordinary.Assignments is not null && !string.Equals(ordinary.Assignments,
+            Path.Combine(ordinary.Central + ".translation", "assignments"),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidOperationException("Forms offers must use the existing shared Assignments directory.");
         builder.Services.AddTranslationWorkflow(path + ".translation", path, formsPath,
-            webRoot, workspaceRoot, marketplaceDirectory);
+            assignmentDirectory is not null, configuration["Assignments:ProviderIds"], webRoot, workspaceRoot, marketplaceDirectory);
         if (generation is null)
             FormsModule.Initialize(formsPath);
         builder.Services.AddForms(formsPath);
@@ -102,6 +107,7 @@ public static class ServiceHubApplication
         builder.Services.AddSingleton(users);
         builder.Services.AddSingleton<IFormsAccess>(new ServiceHubFormsAccess(users,
             configuration["Forms:CatalogAdministrators"]));
+
         builder.Services.AddSingleton<IWorkspaceStorage>(new SqliteWorkspaceStorage(workspaceRoot, path, marketplacePath));
         builder.Services.AddSingleton<WorkspaceAccess>();
         builder.Services.TryAddSingleton<IPlanningEntitlement, DenyPlanningEntitlement>();
@@ -160,20 +166,23 @@ public static class ServiceHubApplication
             ? Results.Challenge(new AuthenticationProperties { RedirectUri = InvitationEndpoints.SignInDestination(context, signInUsers, protection) },
                 [GoogleDefaults.AuthenticationScheme])
             : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)).AllowAnonymous();
-        app.MapGet("/dashboard", Dashboard).RequireAuthorization();
+        app.MapGet("/dashboard", (HttpContext context, SqliteUsers registry, IAntiforgery antiforgery) =>
+            Dashboard(context, registry, antiforgery, assignmentDirectory is not null)).RequireAuthorization();
         app.MapGet("/profile", Profile).RequireAuthorization();
         MarketplaceEndpoints.Map(app);
         WorkspaceEndpoints.Map(app);
         PlanningEndpoints.Map(app);
         InvitationEndpoints.Map(app);
-        app.MapForms();
+        app.MapForms(offerEnabled: assignmentDirectory is not null);
+        if (assignmentDirectory is not null)
+            FormAssignmentOffers.Map(app);
         app.MapTranslatorOnboarding();
         app.MapAssignments();
         app.MapTranslation();
         return app;
     }
 
-    private static IResult Dashboard(HttpContext context, SqliteUsers users, IAntiforgery antiforgery)
+    private static IResult Dashboard(HttpContext context, SqliteUsers users, IAntiforgery antiforgery, bool showAssignments)
     {
         context.Response.Headers.CacheControl = "no-store";
         var profile = CurrentProfile(context.User, users);
@@ -185,7 +194,7 @@ public static class ServiceHubApplication
         var name = HtmlEncoder.Default.Encode(profile.DisplayName ?? "");
         var email = HtmlEncoder.Default.Encode(profile.Email ?? "");
         var workspaces = WorkspaceEndpoints.Controls(users.ListWorkspaces(profile.Id),
-            antiforgery.GetAndStoreTokens(context));
+            antiforgery.GetAndStoreTokens(context), showAssignments);
         return Page("ServiceHub dashboard", $"""
             <h2>Your profile</h2>
             <dl><dt>Name</dt><dd>{name}</dd><dt>Email</dt><dd>{email}</dd></dl>
@@ -226,13 +235,19 @@ public static class ServiceHubApplication
             Path.GetFullPath(configuration["Storage:WorkspaceRoot"] ?? Path.Combine(defaultStorageRoot, "data/workspaces"), contentRoot),
             Path.GetFullPath(configuration["Marketplace:Directory"] ?? Path.Combine(defaultStorageRoot, "data/marketplace"), contentRoot),
             FormsModule.DatabasePath(Path.GetFullPath(configuration["Forms:Directory"] ??
-                Path.Combine(defaultStorageRoot, "data/forms"), contentRoot)));
+                Path.Combine(defaultStorageRoot, "data/forms"), contentRoot)),
+            configuration["Assignments:Directory"] is { Length: > 0 } assignments
+                ? Path.GetFullPath(assignments, contentRoot) : null);
     }
 
-    internal sealed record ApplicationStorage(string Central, string Workspaces, string Marketplace, string Forms)
+    internal sealed record ApplicationStorage(string Central, string Workspaces, string Marketplace, string Forms,
+        string? Assignments)
     {
-        public string[] ProtectedPaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
+        private string[] PrivateFormsAndWorkspacePaths => [Workspaces, Marketplace, Central + ".translation", .. SqliteStoragePaths.DatabaseFiles(Central),
             .. SqliteStoragePaths.DatabaseFiles(Forms)];
+
+        public string[] ProtectedPaths =>
+            Assignments is null ? PrivateFormsAndWorkspacePaths : [.. PrivateFormsAndWorkspacePaths, Assignments];
     }
 
     internal static IResult Page(string heading, string body) =>

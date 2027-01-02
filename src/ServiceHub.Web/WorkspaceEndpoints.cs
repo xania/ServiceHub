@@ -17,7 +17,8 @@ internal static class WorkspaceEndpoints
         group.MapPost("/{id}/select", Select);
     }
 
-    public static string Controls(IReadOnlyList<WorkspaceMembership> memberships, AntiforgeryTokenSet tokens)
+    public static string Controls(IReadOnlyList<WorkspaceMembership> memberships, AntiforgeryTokenSet tokens,
+        bool showAssignments)
     {
         var encoder = HtmlEncoder.Default;
         var token = $"""
@@ -34,11 +35,13 @@ internal static class WorkspaceEndpoints
                 """);
         var invitationLinks = memberships.Where(workspace => workspace.Role == "administrator").Select(workspace =>
             $"""<li><a href="/workspaces/{workspace.Id}/invitations">Manage invitations for {encoder.Encode(workspace.Name)}</a></li>""");
+        var assignmentLinks = showAssignments ? memberships.Select(workspace =>
+            $"""<li><a href="/workspaces/{workspace.Id}/assignments">Assignments for {encoder.Encode(workspace.Name)}</a></li>""") : [];
         var list = memberships.Count == 0 ? "" : $"<ul>{string.Concat(options)}</ul>";
         return $"""
             <h2>Workspaces</h2>
             <p>Current workspace: {selection}</p>
-            {list}<ul>{string.Concat(invitationLinks)}</ul>
+            {list}<ul>{string.Concat(invitationLinks.Concat(assignmentLinks))}</ul>
             <form action="/workspaces" method="post">
                 {token}
                 <label for="workspace-name">Workspace name</label>

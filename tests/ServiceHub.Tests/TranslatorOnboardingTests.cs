@@ -148,6 +148,8 @@ public sealed class TranslatorOnboardingTests : IDisposable
         var wrong = CreateUser(users, "wrong");
         var reviewer = CreateUser(users, "reviewer");
         builder.Configuration["TranslatorOnboarding:ReviewerIds"] = reviewer.ToString("D");
+        builder.Configuration["Assignments:Directory"] = Path.Combine(path + ".translation", "assignments");
+        builder.Configuration["Assignments:ProviderIds"] = matching.ToString("D");
         await using var app = ServiceHubApplication.Build(builder);
         AddTestSignIn(app);
         await app.StartAsync();
@@ -240,6 +242,9 @@ public sealed class TranslatorOnboardingTests : IDisposable
         using var awarded = await AssignmentRequest(client, ownerCookie, HttpMethod.Post, $"{api}/{id:D}/award",
             new AssignmentAward(matching, false, true));
         Assert.Equal(HttpStatusCode.OK, awarded.StatusCode);
+        using var unauthorizedDirectRevoke = await AssignmentRequest(client, ownerCookie, HttpMethod.Delete,
+            $"{api}/{id:D}/resource-grants");
+        Assert.Equal(HttpStatusCode.NotFound, unauthorizedDirectRevoke.StatusCode);
         using var granted = await Send(client, documentUrl, matchingCookie);
         Assert.Equal("synthetic source", await granted.Content.ReadAsStringAsync());
 
@@ -252,6 +257,18 @@ public sealed class TranslatorOnboardingTests : IDisposable
         using var ownerNotice = await Send(client, api + "/inbox", ownerCookie);
         Assert.Contains((await ownerNotice.Content.ReadFromJsonAsync<AssignmentNotice[]>())!,
             n => n.AssignmentId == id && n.Kind == AssignmentNoticeKind.AwardConfirmed);
+    }
+
+    [Fact]
+    public void MainHostRejectsAlternateAssignmentsStoreBeforeInitialization()
+    {
+        var builder = Builder();
+        var central = Path.Combine(directory.FullName, "new-profiles.db");
+        builder.Configuration["Storage:Path"] = central;
+        builder.Configuration["Assignments:Directory"] = Path.Combine(directory.FullName, "alternate-assignments");
+        Assert.Throws<InvalidOperationException>(() => ServiceHubApplication.Build(builder));
+        Assert.False(Directory.Exists(central + ".translation"));
+        Assert.False(Directory.Exists(Path.Combine(directory.FullName, "alternate-assignments")));
     }
 
     [Theory]
