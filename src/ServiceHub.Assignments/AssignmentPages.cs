@@ -43,7 +43,7 @@ internal static partial class AssignmentPages
             }
             if (assignment.State == AssignmentState.Published)
                 html.Append($"""<form method="post" action="{action}/withdraw">{token}<button>Withdraw</button></form>""");
-            if (assignment.State == AssignmentState.Awarded && (assignment.HasSource || assignment.HasAttachment))
+            if (assignment.State == AssignmentState.Awarded && !types.UsesSourceDelivery(assignment.AssignmentTypeId) && (assignment.HasSource || assignment.HasAttachment))
                 html.Append($"""<form method="post" action="{action}/revoke-resources">{token}<button>Revoke resource access</button></form>""");
             html.Append("</article>");
         }

@@ -74,7 +74,9 @@ public sealed partial class AssignmentOperations
     }
 
     public AssignmentResult RevokeResources(Guid workspace, Guid assignment) =>
-        AuthorizedUser(workspace) is Guid owner && store.RevokeResources(workspace, assignment, owner)
+        AuthorizedUser(workspace) is Guid owner &&
+        store.ListOwned(workspace, owner).SingleOrDefault(item => item.AssignmentId == assignment) is { } owned &&
+        !types.UsesSourceDelivery(owned.AssignmentTypeId) && store.RevokeResources(workspace, assignment, owner)
             ? new(AssignmentOutcome.Success, assignment) : new(AssignmentOutcome.NotFound);
 
     public AssignmentHandoff? Handoff(Guid workspace, Guid assignment)
